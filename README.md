@@ -24,9 +24,11 @@ eigenen Panes. Alles ist sichtbar, jederzeit übernehmbar und übersteht SSH-Abb
 
 ## Installieren (Linux/macOS; Windows: in WSL)
 ```bash
-gh repo clone dl3hc/orchestra ~/orchestra && ~/orchestra/install.sh   # privates Repo: gh auth login vorher
+curl -fsSL https://raw.githubusercontent.com/dl3hc/orchestra/main/install.sh | bash   # klont nach ~/.local/share/orchestra
 # Ollama/Memory auf einem anderen Rechner? Nur die Adressen angeben:
-~/orchestra/install.sh --ollama http://localhost:11434 --memory http://localhost:8000/mcp/ --searxng http://localhost:8888
+curl -fsSL https://raw.githubusercontent.com/dl3hc/orchestra/main/install.sh | bash -s -- \
+  --ollama http://localhost:11434 --memory http://localhost:8000/mcp/ --searxng http://localhost:8888
+# oder klassisch: git clone https://github.com/dl3hc/orchestra ~/orchestra && ~/orchestra/install.sh
 ```
 Der Installer ist idempotent, du kannst ihn also jederzeit erneut ausführen. Er
 - installiert, falls nötig, Claude Code, OpenCode und Herdr,
