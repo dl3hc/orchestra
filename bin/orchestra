@@ -2,6 +2,7 @@
 # orchestra — Einstiegspunkt der Agent-Orchestrierung.
 #
 #   orchestra                       Herdr-Session "orchestra" öffnen (bzw. wieder verbinden)
+#   orchestra stop                  Session beenden: alle Panes, Claude und Worker (Abkoppeln statt beenden: ctrl+b q)
 #   orchestra master [claude-args]  Claude Code als Master starten (Master-Prompt ist immer aktiv)
 #   orchestra worker <rolle> <task> <auftrag|@datei> [--cwd DIR]
 #                                   lokalen Worker (OpenCode) starten: rolle = coder | worker | researcher
@@ -31,6 +32,12 @@ case "$cmd" in
   start)
     command -v herdr >/dev/null || die "herdr nicht installiert (siehe README)"
     exec herdr --session "$SESSION"
+    ;;
+
+  stop)
+    command -v herdr >/dev/null || die "herdr nicht installiert"
+    herdr session stop "$SESSION"
+    echo "Session $SESSION beendet. Neu starten: orchestra   (die SearXNG-Websuche läuft weiter, sie ist ein Docker-Dienst)"
     ;;
 
   master)

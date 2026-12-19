@@ -54,7 +54,18 @@ Bei kritischen Schritten (push, merge, deploy, löschen) fragt es dich.
 Probleme? `orchestra doctor` zeigt, was fehlt oder nicht erreichbar ist.
 
 Nützlich in Herdr: `ctrl+b alt+s` zeigt den Status aller Tasks, `ctrl+b alt+o` öffnet OpenCode direkt,
-`ctrl+b q` koppelt ab (alles läuft weiter).
+`ctrl+b x` schließt ein Pane.
+
+**Beenden oder nur abkoppeln:**
+| Was | Wie |
+|---|---|
+| Abkoppeln, alles läuft weiter (auch laufende Worker) | `ctrl+b q`, Terminal schließen geht auch |
+| Wieder verbinden | `orchestra` |
+| Komplett beenden (alle Panes, Claude, Worker) | `orchestra stop` |
+| Websuche (SearXNG) anhalten | `docker compose -f ~/.config/orchestra/searxng/compose.yml down` |
+
+Angefangene Worker-Tasks gehen beim Beenden nicht verloren: Ihr Stand steht in `.orchestra/<task>/handoff.md`,
+ein Neustart desselben Tasks setzt dort fort.
 
 Worker auch von Hand starten (das macht Claude sonst automatisch):
 ```bash
