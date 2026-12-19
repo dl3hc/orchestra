@@ -37,8 +37,10 @@ Der Installer ist idempotent, du kannst ihn also jederzeit erneut ausführen. Er
 - verlinkt die Konfiguration; bestehende Dateien sichert er vorher als `*.bak-<datum>`,
 - und prüft am Ende alles mit `orchestra doctor`.
 
-**Die einzige maschinenspezifische Datei** ist `~/.config/orchestra/orchestra.env`. Darin stehen die drei Adressen
-(Ollama, Memory, SearXNG). Alles andere ist auf allen Rechnern identisch und liegt im Repo.
+**Maschinenspezifisch sind nur die drei Adressen** (Ollama, Memory, SearXNG), die du `install.sh` mitgibst.
+Der Installer trägt sie fest in `~/.config/opencode/opencode.jsonc` ein (eine Kopie der Vorlage
+`config/opencode/opencode.jsonc`) und merkt sie sich in `~/.config/orchestra/orchestra.env`.
+Alles andere ist auf allen Rechnern identisch und liegt im Repo. Nach Änderungen an der Vorlage: `install.sh` erneut ausführen.
 
 ## Benutzen
 ```bash
@@ -99,7 +101,7 @@ Ein Projekt braucht nur dann eine eigene `CLAUDE.md`, wenn es **projektspezifisc
 | Neue Rolle | neue Datei `config/opencode/agents/<name>.md` |
 | Worker-Prompts: Regeln für alle (Handoff, Grenzen) | `config/opencode/AGENTS.md` |
 | Adressen dieser Maschine (Ollama, Memory, SearXNG) | `~/.config/orchestra/orchestra.env` |
-| Verbotene Befehle, Modell-Kontextlimit, MCP-Werkzeuge | `config/opencode/opencode.jsonc` |
+| Verbotene Befehle, Modell-Kontextlimit, MCP-Werkzeuge | `config/opencode/opencode.jsonc` (Vorlage, danach `install.sh`) |
 | Master-Prompt: Ablauf, Review-Pflicht, Freigaben | `config/claude/skills/orchestra/SKILL.md` |
 | Memory-Regeln / Memory-Hooks | `config/claude/rules/memory/` / `config/claude/memory-hooks.json` |
 | Tastenkürzel, Benachrichtigungen | `config/herdr/config.toml` |

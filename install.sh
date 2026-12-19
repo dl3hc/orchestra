@@ -84,7 +84,17 @@ EOF
 cat "$CONF/orchestra.env"
 
 say "Konfiguration verlinken"
-link "$REPO/config/opencode/opencode.jsonc" "$HOME/.config/opencode/opencode.jsonc"
+# OpenCode-Konfiguration: Kopie der Vorlage mit festen Adressen (kein Symlink, keine Umgebungsvariablen)
+oc="$HOME/.config/opencode/opencode.jsonc"; mkdir -p "$(dirname "$oc")"
+sed -e "s#__OLLAMA_URL__#$OLLAMA#g" -e "s#__MEMORY_URL__#$MEMORY#g" -e "s#__SEARXNG_URL__#$SEARX_URL#g" \
+    "$REPO/config/opencode/opencode.jsonc" > "$oc.new"
+if [ -z "$SEARX_URL" ]; then   # ohne Websuche: searxng-Server weglassen, Komma beim memory-Eintrag entfernen
+  sed -i.tmp -e '/"searxng": {/d' -e 's#\("memory": *{[^}]*}\),#\1#' "$oc.new" && rm -f "$oc.new.tmp"
+fi
+# eine bestehende, abweichende Datei (kein Symlink) vorher sichern
+[ -f "$oc" ] && [ ! -L "$oc" ] && ! cmp -s "$oc" "$oc.new" && cp "$oc" "$oc.bak-$(date +%Y%m%d%H%M%S)"
+rm -f "$oc" && mv "$oc.new" "$oc"
+echo "  $oc (Kopie, Adressen fest eingetragen)"
 link "$REPO/config/opencode/agents"         "$HOME/.config/opencode/agents"
 link "$REPO/config/opencode/AGENTS.md"      "$HOME/.config/opencode/AGENTS.md"
 link "$REPO/config/herdr/config.toml"       "$HOME/.config/herdr/config.toml"

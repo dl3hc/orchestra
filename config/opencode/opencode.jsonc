@@ -1,5 +1,7 @@
-// OpenCode-Konfiguration für die lokalen Worker (wird nach ~/.config/opencode/opencode.jsonc verlinkt).
-// Maschinenspezifisches (Adressen) steht NICHT hier, sondern in ~/.config/orchestra/orchestra.env.
+// VORLAGE der OpenCode-Konfiguration für die lokalen Worker.
+// install.sh erzeugt daraus ~/.config/opencode/opencode.jsonc als Kopie und setzt dabei die Adressen
+// (__OLLAMA_URL__, __MEMORY_URL__, __SEARXNG_URL__) fest ein. Keine Umgebungsvariablen: Herdr-Panes und
+// direkt gestartetes OpenCode erben sie nicht. Nach Änderungen hier: install.sh erneut ausführen.
 // Die Rollen (coder, worker, researcher) stehen je als eigene Datei in agents/<rolle>.md,
 // dort steht auch, welches Modell die Rolle nutzt.
 {
@@ -11,7 +13,7 @@
   // "limit.context" sagt OpenCode, wann es komprimieren muss, und muss zu num_ctx der Variante passen.
   "providers": {
     "ollama": {
-      "settings": { "baseURL": "{env:ORCHESTRA_OLLAMA_URL}/v1" },
+      "settings": { "baseURL": "__OLLAMA_URL__/v1" },
       "models": {
         "qwen4_128k:latest": { "limit": { "context": 131072, "output": 16384 } }
       }
@@ -23,11 +25,11 @@
 
   // ── Werkzeuge per MCP ───────────────────────────────────────────────────────────
   // memory:  persistentes Neo4j-Memory (Worker dürfen nur lesen, siehe permissions)
-  // searxng: Websuche über die eigene SearXNG-Instanz (Adresse: SEARXNG_URL in orchestra.env)
+  // searxng: Websuche über die eigene SearXNG-Instanz (Adresse setzt install.sh; ohne Websuche entfernt es die Zeile)
   "mcp": {
     "servers": {
-      "memory":  { "type": "remote", "url": "{env:ORCHESTRA_MEMORY_URL}", "oauth": false },
-      "searxng": { "type": "local", "command": ["npx", "-y", "mcp-searxng"] }
+      "memory":  { "type": "remote", "url": "__MEMORY_URL__", "oauth": false },
+      "searxng": { "type": "local", "command": ["env", "SEARXNG_URL=__SEARXNG_URL__", "npx", "-y", "mcp-searxng"] }
     }
   },
 

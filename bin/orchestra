@@ -125,6 +125,9 @@ case "$cmd" in
       && ok "SearXNG $SEARXNG_URL (JSON-API)" || no "SearXNG $SEARXNG_URL nicht erreichbar — Researcher hat dann nur webfetch"; fi
     [ -e "$HOME/.claude/skills/orchestra/SKILL.md" ] && ok "Claude-Skill /orchestra" || no "Claude-Skill /orchestra fehlt"
     [ -e "$HOME/.config/opencode/agents/coder.md" ] && ok "OpenCode-Rollen" || no "OpenCode-Rollen fehlen"
+    oc="$HOME/.config/opencode/opencode.jsonc"
+    if [ -f "$oc" ] && ! grep -q '{env:\|__[A-Z]*_URL__' "$oc"; then ok "OpenCode-Konfiguration mit festen Adressen"
+    else no "OpenCode-Konfiguration fehlt oder enthält Platzhalter/{env:…} — install.sh erneut ausführen"; fi
     ;;
 
   *) awk 'NR>1 && /^#/ {print; next} NR>1 {exit}' "$0"; exit 1 ;;
