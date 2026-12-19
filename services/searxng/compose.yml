@@ -1,0 +1,13 @@
+# SearXNG: private Metasuchmaschine für den Researcher (nur auf localhost erreichbar).
+# Wird vom Installer nach ~/.config/orchestra/searxng/ kopiert und dort gestartet.
+services:
+  searxng:
+    image: docker.io/searxng/searxng:latest
+    container_name: orchestra-searxng
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8888:8080"
+    volumes:
+      - ./settings.yml:/etc/searxng/settings.yml:ro
+    environment:
+      - SEARXNG_BASE_URL=http://127.0.0.1:8888/

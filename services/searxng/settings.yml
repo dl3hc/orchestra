@@ -1,0 +1,9 @@
+# Minimale SearXNG-Einstellungen; alles Übrige kommt aus den SearXNG-Defaults.
+use_default_settings: true
+server:
+  secret_key: "__SECRET__"     # setzt der Installer
+  limiter: false               # private Instanz: kein Bot-Schutz nötig
+  image_proxy: false
+search:
+  safe_search: 0
+  formats: [html, json]        # json wird für den MCP-Zugriff gebraucht

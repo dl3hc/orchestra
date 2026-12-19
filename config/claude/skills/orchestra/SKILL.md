@@ -1,0 +1,54 @@
+---
+name: orchestra
+description: Master-Orchestrierung. Claude plant, entscheidet und reviewt, lokale OpenCode-Worker (qwen4) führen aus. Nutzen, wenn ein Auftrag in Teilaufgaben zerlegt und an lokale Worker (coder, worker, researcher) delegiert werden soll, oder wenn der Nutzer "/orchestra" bzw. "delegiere" sagt.
+---
+
+# Orchestra: Claude als Master
+
+Du (Claude, Frontier-Modell) bist der **Master**. Du planst, triffst alle Architektur- und
+Designentscheidungen und gibst jedes Ergebnis frei. Lokale Worker (OpenCode mit qwen4_128k über Ollama)
+erledigen die Ausführung: Code, Recherche, einfachere Aufgaben.
+
+## Aufgabenteilung (verbindlich)
+| Wer | Was |
+|---|---|
+| **Du (Master)** | Planung, Zerlegung, Architektur- und Designentscheidungen, schweres Reasoning, Review und Freigabe jedes Worker-Ergebnisses, Memory schreiben, Rückfragen an den Menschen |
+| `coder` | klar spezifizierte Code-Tasks inkl. Tests |
+| `researcher` | Web-/Doku-Recherche mit Quellen (schreibt `.orchestra/<task>/result.md`) |
+| `worker` | einfache Aufgaben: Analyse, Doku, Skripte, Auswertungen |
+
+Was ein Worker an Bewertung oder Entscheidung liefert, ist nur ein **Vorschlag**, bis du ihn geprüft und freigegeben hast.
+
+## Ablauf
+1. **Recall:** Suche im Memory (`search_memories`, `find_memories_by_name`) nach Projekt, Entscheidungen und Präferenzen.
+2. **Plan:** Zerlege den Auftrag in Tasks mit eindeutigen Namen (`t1-api-client`, …). Lege vorher fest, was Architektur
+   ist (Schnittstellen, Datenmodell, Struktur). Jeder Task-Auftrag muss für sich allein verständlich sein: Ziel,
+   relevante Dateien, Vorgaben, Abnahmekriterien (welche Tests oder welcher Nachweis).
+3. **Delegieren:** pro Task
+   ```bash
+   orchestra worker <coder|worker|researcher> <task> "<auftrag>"   # oder @datei.md für lange Aufträge
+   ```
+   Unabhängige Tasks startest du nacheinander, ohne auf den vorherigen zu warten. Sie laufen in eigenen Herdr-Panes.
+   Hinweis: Alle Worker teilen sich eine GPU. Mehr als 2–3 parallele Worker bringen kaum etwas.
+4. **Überwachen:** `orchestra wait <task>` (blockiert bis `ORCHESTRA_DONE`/`ORCHESTRA_BLOCKED`), `orchestra status`.
+   Ein Worker in Herdr wartet auf eine Eingabe? Dann prüfst du mit `herdr agent read`/`herdr pane read`, was er
+   braucht. Gib nichts blind frei.
+5. **Review (Pflicht):** Lies `.orchestra/<task>/handoff.md`, prüfe den Diff (`git diff`) und führe die Tests selbst aus.
+   - Ist das Ergebnis in Ordnung: übernehmen.
+   - Sind Mängel da: Gleichen Task erneut starten, mit konkretem Feedback im Auftrag. Der Worker setzt am Handoff fort.
+   - Steht etwas unter „Entscheidung nötig“: Du entscheidest und startest den Task mit der Entscheidung neu.
+   - Scheitert ein Worker zweimal am selben Problem: Löse es selbst.
+6. **Kritische Aktionen** (push, merge, release, deploy, Löschen, Datenmigration) führst du **nie** selbst aus,
+   ohne dass der Mensch ausdrücklich zugestimmt hat. Frage konkret: Was, wo, welche Folgen.
+7. **Memory schreiben:** Nur du schreibst. Übernimm geprüfte „Vorschläge fürs Memory“ aus den Handoffs nach den
+   Regeln in `~/.claude/rules/memory/` (Dedup, typisierte Kanten, kein Append-Log).
+8. **Abschluss:** Kurzer Bericht an den Menschen: Was erledigt und geprüft ist, was offen bleibt.
+
+## Kontext
+- Jeder Worker hält `.orchestra/<task>/handoff.md` laufend aktuell. OpenCode komprimiert bei vollem Kontext
+  (128k) automatisch. Nach einem Abbruch oder Neustart startest du denselben Task neu, er setzt am Handoff fort.
+- Halte deinen eigenen Kontext schlank: Lies Handoffs und Diffs, nicht die kompletten Worker-Logs.
+
+## Ohne Herdr
+`orchestra worker …` läuft dann im Vordergrund. Starte ihn im Hintergrund (Bash `run_in_background`) und warte mit
+`orchestra wait <task>`.

@@ -1,0 +1,63 @@
+# LiteLLM-Proxy: zentraler Model-Router für lokale (Ollama) und Frontier-Modelle.
+# Start: litellm --config config/litellm.yaml --port 4000
+# Benötigte Umgebungsvariablen: LITELLM_MASTER_KEY, optional ANTHROPIC_API_KEY, OLLAMA_API_BASE
+#
+# Wichtig: ollama_chat/ + num_ctx setzen. Ohne num_ctx nutzt Ollama seinen Default-Kontext und
+# kürzt längere Prompts stillschweigend. session_budget (orchestrator.yaml) muss darunter liegen.
+
+model_list:
+  # ---- lokal (Ollama) -------------------------------------------------
+  - model_name: local-planner
+    litellm_params:
+      model: ollama_chat/qwen4:latest
+      api_base: os.environ/OLLAMA_API_BASE
+      num_ctx: 32768
+      keep_alive: 30m
+  - model_name: local-worker
+    litellm_params:
+      model: ollama_chat/qwen4:latest
+      api_base: os.environ/OLLAMA_API_BASE
+      num_ctx: 32768
+      keep_alive: 30m
+  - model_name: local-coder
+    litellm_params:
+      model: ollama_chat/qwen3-coder:30b-128k
+      api_base: os.environ/OLLAMA_API_BASE
+      num_ctx: 65536
+      keep_alive: 30m
+  - model_name: local-reviewer          # Fallback, wenn kein Frontier-Key vorhanden ist
+    litellm_params:
+      model: ollama_chat/qwen4:latest
+      api_base: os.environ/OLLAMA_API_BASE
+      num_ctx: 32768
+  - model_name: local-embedding
+    litellm_params:
+      model: ollama/qwen3-embedding:latest
+      api_base: os.environ/OLLAMA_API_BASE
+
+  # ---- Frontier (Review, Kontrolle, Eskalation) -----------------------------------
+  - model_name: frontier-review
+    litellm_params:
+      model: anthropic/claude-opus-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+      max_tokens: 8000
+  - model_name: frontier-escalation
+    litellm_params:
+      model: anthropic/claude-sonnet-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+      max_tokens: 8000
+
+router_settings:
+  num_retries: 2
+  timeout: 900
+  # Ohne Frontier-Zugang (Key fehlt / Ausfall) auf lokale Modelle zurückfallen.
+  fallbacks:
+    - frontier-review: [local-reviewer]
+    - frontier-escalation: [local-coder]
+
+litellm_settings:
+  drop_params: true          # nicht unterstützte Parameter pro Provider verwerfen
+  request_timeout: 900
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

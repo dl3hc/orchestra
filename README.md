@@ -1,0 +1,129 @@
+# Orchestra: Claude als Master, lokale Worker mit Ollama
+
+**Eine Oberfläche:** `orchestra` öffnet eine Herdr-Session (Terminal-UI). Darin läuft Claude Code als Master.
+Claude plant, entscheidet, reviewt und startet für die Ausführung lokale Worker (OpenCode mit qwen4) in
+eigenen Panes. Alles ist sichtbar, jederzeit übernehmbar und übersteht SSH-Abbrüche.
+
+```
+┌──────────── Herdr (Session "orchestra") ─────────────────────────────────────┐
+│ Pane: Claude Code = MASTER (Frontier)  │ Pane: coder  t1-…  (OpenCode, qwen4)  │
+│  plant · entscheidet · reviewt         │ Pane: researcher t2-…  (Web-Recherche)│
+│  Memory schreiben · Freigaben          │ Pane: worker t3-…                     │
+└──────────────────────────────────────────────────────────────────────────────┘
+        │ liest/schreibt                         │ liest
+        ▼                                        ▼
+   Neo4j-Memory (:8000)  ◄───────────────────────┘        Ollama (:11434) qwen4_128k
+```
+
+| Rolle | Wer | Aufgaben |
+|---|---|---|
+| **Master** | Claude (Frontier) | Planung, Architektur und Design, schweres Reasoning, **Review und Freigabe jedes Worker-Ergebnisses**, Memory schreiben |
+| `coder` | OpenCode + qwen4_128k | klar spezifizierte Code-Tasks inkl. Tests |
+| `researcher` | OpenCode + qwen4_128k | Online-Recherche mit Quellenangaben |
+| `worker` | OpenCode + qwen4_128k | einfachere Aufgaben (Analyse, Doku, Skripte) |
+
+## Installieren (Linux/macOS; Windows: in WSL)
+```bash
+gh repo clone dl3hc/orchestra ~/orchestra && ~/orchestra/install.sh   # privates Repo: gh auth login vorher
+# Ollama/Memory auf einem anderen Rechner? Nur die Adressen angeben:
+~/orchestra/install.sh --ollama http://localhost:11434 --memory http://localhost:8000/mcp/ --searxng http://localhost:8888
+```
+Der Installer ist idempotent, du kannst ihn also jederzeit erneut ausführen. Er
+- installiert, falls nötig, Claude Code, OpenCode und Herdr,
+- legt in Ollama `qwen4_128k` an,
+- startet SearXNG per Docker (wenn Docker vorhanden ist),
+- verlinkt die Konfiguration; bestehende Dateien sichert er vorher als `*.bak-<datum>`,
+- und prüft am Ende alles mit `orchestra doctor`.
+
+**Die einzige maschinenspezifische Datei** ist `~/.config/orchestra/orchestra.env`. Darin stehen die drei Adressen
+(Ollama, Memory, SearXNG). Alles andere ist auf allen Rechnern identisch und liegt im Repo.
+
+## Benutzen
+```bash
+cd ~/projekte/mein-projekt     # im Projekt, an dem gearbeitet werden soll
+orchestra                      # Herdr öffnen (bzw. wieder verbinden)
+orchestra master               # im ersten Pane: Claude als Master (oder ctrl+b alt+c für ein neues Pane)
+```
+Dann schreibst du Claude einfach den Auftrag. `orchestra master` hängt den Master-Prompt fest an Claudes
+Systemprompt, `/orchestra` musst du also nicht tippen (in einem normalen `claude` geht `/orchestra <Auftrag>`
+weiterhin). Claude zerlegt den Auftrag, startet Worker in eigenen Panes und prüft deren Ergebnisse.
+Bei kritischen Schritten (push, merge, deploy, löschen) fragt es dich.
+
+Probleme? `orchestra doctor` zeigt, was fehlt oder nicht erreichbar ist.
+
+Nützlich in Herdr: `ctrl+b alt+s` zeigt den Status aller Tasks, `ctrl+b alt+o` öffnet OpenCode direkt,
+`ctrl+b q` koppelt ab (alles läuft weiter).
+
+Worker auch von Hand starten (das macht Claude sonst automatisch):
+```bash
+orchestra worker coder t1-login "Implementiere … Abnahme: pytest grün"
+orchestra wait t1-login
+orchestra status
+```
+
+## Memory (Neo4j über MCP)
+Das Memory gilt **global für alle Projekte**, kein Projektordner braucht eigene Regeln oder Docs dafür:
+
+| Wer | Zugriff | Regeln kommen aus |
+|---|---|---|
+| Master (Claude) | lesen und schreiben | `~/.claude/rules/memory/*.md` (lädt Claude Code in jedem Projekt) |
+| Worker (OpenCode) | nur lesen (Schreibwerkzeuge sind gesperrt) | `~/.config/opencode/AGENTS.md`; Wissen schlagen sie im Handoff vor |
+
+`install.sh` richtet das ein: Es trägt den MCP-Server `neo4j-memory` für Claude ein, kopiert die Regeln nach
+`~/.claude/rules/memory/` und hängt drei Hooks in `~/.claude/settings.json` an (vor Glob/Grep im Memory suchen,
+bei jedem Prompt an „Memory zuerst“ erinnern, vor dem Ende an das Zurückschreiben). Andere Einstellungen und Hooks
+bleiben erhalten; eine Sicherung liegt daneben als `settings.json.bak-<datum>`.
+Regeln ändern: `config/claude/rules/memory/` bearbeiten und `install.sh` erneut ausführen.
+
+Ein Projekt braucht nur dann eine eigene `CLAUDE.md`, wenn es **projektspezifische** Konventionen hat
+(Build, Codestil); die Memory-Regeln gehören dort nicht hinein.
+
+## Konfiguration: welche Datei wofür
+| Was ändern? | Datei |
+|---|---|
+| Modell einer Rolle, Rollenbeschreibung | `config/opencode/agents/<rolle>.md` (Zeile `model:`) |
+| Neue Rolle | neue Datei `config/opencode/agents/<name>.md` |
+| Worker-Prompts: Regeln für alle (Handoff, Grenzen) | `config/opencode/AGENTS.md` |
+| Adressen dieser Maschine (Ollama, Memory, SearXNG) | `~/.config/orchestra/orchestra.env` |
+| Verbotene Befehle, Modell-Kontextlimit, MCP-Werkzeuge | `config/opencode/opencode.jsonc` |
+| Master-Prompt: Ablauf, Review-Pflicht, Freigaben | `config/claude/skills/orchestra/SKILL.md` |
+| Memory-Regeln / Memory-Hooks | `config/claude/rules/memory/` / `config/claude/memory-hooks.json` |
+| Tastenkürzel, Benachrichtigungen | `config/herdr/config.toml` |
+| GitHub-PR-Review (PR-Agent mit Claude) | `config/github/` → ins Ziel-Repo kopieren |
+
+## Kontextlänge (gemessen am 2026-12-19 auf dem Ollama-Server, GPU ~24 GB)
+Gemessen mit neuem, nicht gecachtem Prompt; „erstes Token“ = Wartezeit, bis die Antwort beginnt.
+
+| Modell, num_ctx | Prompt 25k | Prompt 50k | Prompt 92k | im VRAM |
+|---|---|---|---|---|
+| **qwen4 (56B), 128k** ← gewählt | 68 tok/s, erstes Token 16 s | 64 tok/s, 19 s | **63 tok/s, 37 s** | 21/36 GB (Rest auf CPU) |
+| qwen4, 64k | ~100 tok/s | – | – | komplett |
+| qwen3-coder 30B, 64k | 54 tok/s, 14 s | 34 tok/s, 24 s | – | komplett |
+| qwen3-coder 30B, 128k | 53 tok/s | 31 tok/s | 19 tok/s, 50 s | 24,2/24,6 GB |
+| qwen3.8 27B, 128k | 30 tok/s, 28 s | 26 tok/s, 54 s | 21 tok/s, 115 s | komplett |
+
+**Entscheidung:** qwen4 mit 128k Kontext für alle Rollen. Es ist auch bei vollem Kontext schnell und stärker als
+die Coder-Modelle. Mit nur einem Modell muss Ollama nicht zwischen Modellen im VRAM wechseln. In laufenden
+Sessions wird der Prompt gecacht, das erste Token kommt dann meist nach wenigen Sekunden.
+Wird es zu langsam: `qwen4_96k` anlegen (98k Kontext: ähnlich schnell, etwas weniger CPU-Anteil) oder 64k
+(komplett im VRAM, ~100 tok/s). Neu messen: `uv run --no-project --with httpx python tools/bench_ctx.py --models qwen4_128k:latest`.
+
+## Websuche (SearXNG)
+SearXNG ist eine **Metasuchmaschine**. Es durchsucht nicht selbst das Web, sondern fragt Google, Bing,
+DuckDuckGo, Brave, Wikipedia, GitHub, StackOverflow und weitere gleichzeitig ab und führt die Treffer zusammen.
+Die Ergebnisqualität entspricht deshalb im Kern diesen Suchmaschinen, oft mit breiterer Abdeckung. Trackingfrei,
+ohne API-Key, ohne Kosten.
+Einschränkung: Die Quellen (vor allem Google) drosseln oder blockieren gelegentlich automatisierte Abfragen. Dann
+fallen einzelne Quellen zeitweise aus, und SearXNG liefert die Treffer der übrigen. Bei einem einzelnen Nutzer
+mit moderatem Volumen ist das selten ein Problem. Für sehr viele Abfragen wäre ein bezahlter Such-API-Dienst stabiler.
+
+## Grenzen / offen
+- **Herdr-Teil ungetestet:** Er ist nach der Doku gebaut (v0.9.5), aber noch auf keiner Linux-Maschine praktisch geprüft.
+  Praktisch geprüft sind OpenCode 2.6.4 mit qwen4_128k, die Rollen, das Memory (nur lesen), die Handoff-Datei, die
+  Web-Recherche (webfetch) und der Befehl `orchestra worker/wait/status` (ohne Herdr).
+- **SearXNG noch ungetestet:** Auf diesem Rechner gibt es kein Docker. Die Einrichtung (Docker + `mcp-searxng`) ist
+  vorbereitet, aber noch nicht live geprüft.
+- **Eine GPU:** Parallele Worker teilen sich Ollama. 2–3 gleichzeitig sind sinnvoll, mehr warten in der Schlange.
+- **Isolation:** Worker laufen ohne Container. Destruktives sperrt die Deny-Liste in `opencode.jsonc`.
+
+Der frühere Python/LangGraph-Prototyp liegt mit Begründung und Tests in `legacy/langgraph-orchestrator/`.

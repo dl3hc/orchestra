@@ -1,0 +1,15 @@
+[Unit]
+Description=Unterbrochene Orchestrator-Jobs nach Neustart fortsetzen
+After=litellm.service network-online.target
+Wants=litellm.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/agent-orchestrator/env
+WorkingDirectory=%h/agent-orchestrator
+ExecStartPre=/bin/sleep 20
+ExecStart=%h/.local/bin/uv run --project %h/agent-orchestrator orch resume-all
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=default.target

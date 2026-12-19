@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+state/
+workspaces/
+.env
+*.env
+.claude/settings.local.json
+.claude/worktrees/
+.orchestra/
+.claude/

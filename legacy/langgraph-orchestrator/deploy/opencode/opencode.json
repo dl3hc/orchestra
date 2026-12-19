@@ -1,0 +1,30 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "litellm": {
+      "settings": { "baseURL": "http://127.0.0.1:4000", "apiKey": "{env:LITELLM_API_KEY}" }
+    }
+  },
+  "model": "litellm/local-coder",
+  "mcp": {
+    "servers": {
+      "memory": { "type": "remote", "url": "http://127.0.0.1:8000/mcp/", "oauth": false }
+    }
+  },
+  "compaction": { "auto": false },
+  "permissions": [
+    { "action": "*", "resource": "*", "effect": "allow" },
+    { "action": "shell", "resource": "git push *", "effect": "deny" },
+    { "action": "shell", "resource": "git reset --hard*", "effect": "deny" },
+    { "action": "shell", "resource": "rm -rf *", "effect": "deny" },
+    { "action": "shell", "resource": "sudo *", "effect": "deny" },
+    { "action": "shell", "resource": "gh pr merge*", "effect": "deny" },
+    { "action": "memory_create_entities", "resource": "*", "effect": "deny" },
+    { "action": "memory_add_observations", "resource": "*", "effect": "deny" },
+    { "action": "memory_create_relations", "resource": "*", "effect": "deny" },
+    { "action": "memory_delete_entities", "resource": "*", "effect": "deny" },
+    { "action": "memory_delete_observations", "resource": "*", "effect": "deny" },
+    { "action": "memory_delete_relations", "resource": "*", "effect": "deny" },
+    { "action": "external_directory", "resource": "*", "effect": "deny" }
+  ]
+}

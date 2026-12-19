@@ -1,0 +1,60 @@
+// OpenCode-Konfiguration für die lokalen Worker (wird nach ~/.config/opencode/opencode.jsonc verlinkt).
+// Maschinenspezifisches (Adressen) steht NICHT hier, sondern in ~/.config/orchestra/orchestra.env.
+// Die Rollen (coder, worker, researcher) stehen je als eigene Datei in agents/<rolle>.md,
+// dort steht auch, welches Modell die Rolle nutzt.
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  // ── Lokale Modelle (Ollama) ───────────────────────────────────────────
+  // Alle lokalen Rollen nutzen dasselbe Modell, so muss Ollama nicht zwischen Modellen im VRAM wechseln.
+  // qwen4_128k = qwen4:latest mit num_ctx 131072 (gemessen: ~63–68 tok/s bis 92k Prompt, siehe README).
+  // "limit.context" sagt OpenCode, wann es komprimieren muss, und muss zu num_ctx der Variante passen.
+  "providers": {
+    "ollama": {
+      "settings": { "baseURL": "{env:ORCHESTRA_OLLAMA_URL}/v1" },
+      "models": {
+        "qwen4_128k:latest": { "limit": { "context": 131072, "output": 16384 } }
+      }
+    }
+  },
+
+  // Standard-Rolle, wenn nichts anderes angegeben ist
+  "default_agent": "worker",
+
+  // ── Werkzeuge per MCP ───────────────────────────────────────────────────────────
+  // memory:  persistentes Neo4j-Memory (Worker dürfen nur lesen, siehe permissions)
+  // searxng: Websuche über die eigene SearXNG-Instanz (Adresse: SEARXNG_URL in orchestra.env)
+  "mcp": {
+    "servers": {
+      "memory":  { "type": "remote", "url": "{env:ORCHESTRA_MEMORY_URL}", "oauth": false },
+      "searxng": { "type": "local", "command": ["npx", "-y", "mcp-searxng"] }
+    }
+  },
+
+  // ── Kontextgrenze ───────────────────────────────────────────────────────────────
+  // Kurz bevor der Kontext voll ist, fasst OpenCode die Sitzung zusammen und arbeitet mit
+  // frischem Kontext weiter. Der dauerhafte Arbeitsstand steht zusätzlich in
+  // .orchestra/<task>/handoff.md (siehe AGENTS.md).
+  "compaction": { "auto": true, "buffer": "15%", "keep": { "tokens": 12000 } },
+
+  // ── Was Worker NIE dürfen (gilt für alle Rollen) ───────────────────────────────
+  // Die letzte passende Regel gewinnt. Kritisches entscheidet der Master bzw. der Mensch.
+  "permissions": [
+    { "action": "*",     "resource": "*",                 "effect": "allow" },
+    { "action": "shell", "resource": "git push*",         "effect": "deny" },
+    { "action": "shell", "resource": "git reset --hard*", "effect": "deny" },
+    { "action": "shell", "resource": "git clean*",        "effect": "deny" },
+    { "action": "shell", "resource": "rm -rf*",           "effect": "deny" },
+    { "action": "shell", "resource": "sudo*",             "effect": "deny" },
+    { "action": "shell", "resource": "gh pr merge*",      "effect": "deny" },
+    { "action": "shell", "resource": "gh release*",       "effect": "deny" },
+    { "action": "shell", "resource": "docker rm*",        "effect": "deny" },
+    { "action": "shell", "resource": "systemctl*",        "effect": "deny" },
+    { "action": "memory_create_entities",     "resource": "*", "effect": "deny" },
+    { "action": "memory_add_observations",    "resource": "*", "effect": "deny" },
+    { "action": "memory_create_relations",    "resource": "*", "effect": "deny" },
+    { "action": "memory_delete_entities",     "resource": "*", "effect": "deny" },
+    { "action": "memory_delete_observations", "resource": "*", "effect": "deny" },
+    { "action": "memory_delete_relations",    "resource": "*", "effect": "deny" }
+  ]
+}

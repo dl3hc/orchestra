@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# orchestra — Einstiegspunkt der Agent-Orchestrierung.
+#
+#   orchestra                       Herdr-Session "orchestra" öffnen (bzw. wieder verbinden)
+#   orchestra master [claude-args]  Claude Code als Master starten (Master-Prompt ist immer aktiv)
+#   orchestra worker <rolle> <task> <auftrag|@datei> [--cwd DIR]
+#                                   lokalen Worker (OpenCode) starten: rolle = coder | worker | researcher
+#   orchestra wait <task> [timeout_s]   warten, bis der Worker fertig oder blockiert ist
+#   orchestra status                alle Tasks mit Status aus .orchestra/*/handoff.md
+#   orchestra opencode [args]       OpenCode interaktiv starten (mit den Adressen dieser Maschine)
+#   orchestra doctor                prüfen, ob alles erreichbar und eingerichtet ist
+#
+# Maschinenspezifische Einstellungen: ~/.config/orchestra/orchestra.env (legt install.sh an)
+#
+# In Herdr startet jeder Worker in einem eigenen Pane (sichtbar, steuerbar). Außerhalb von Herdr
+# läuft er im Vordergrund und schreibt nach .orchestra/<task>/log.txt.
+set -euo pipefail
+
+ENV_FILE="${ORCHESTRA_ENV:-$HOME/.config/orchestra/orchestra.env}"
+# shellcheck disable=SC1090
+[ -f "$ENV_FILE" ] && { set -a; . "$ENV_FILE"; set +a; }
+: "${ORCHESTRA_OLLAMA_URL:=http://127.0.0.1:11434}"
+: "${ORCHESTRA_MEMORY_URL:=http://127.0.0.1:8000/mcp/}"
+: "${SEARXNG_URL=http://127.0.0.1:8888}"   # leer = Websuche bewusst aus
+export ORCHESTRA_OLLAMA_URL ORCHESTRA_MEMORY_URL SEARXNG_URL
+SESSION="${ORCHESTRA_SESSION:-orchestra}"
+die() { echo "orchestra: $*" >&2; exit 1; }
+
+cmd="${1:-start}"; shift || true
+case "$cmd" in
+  start)
+    command -v herdr >/dev/null || die "herdr nicht installiert (siehe README)"
+    exec herdr --session "$SESSION"
+    ;;
+
+  master)
+    command -v claude >/dev/null || die "claude nicht installiert (siehe README)"
+    skill="$HOME/.claude/skills/orchestra/SKILL.md"
+    [ -f "$skill" ] || die "Master-Prompt fehlt: $skill (install.sh ausführen)"
+    # Rolle + Ablauf aus der Skill-Datei (ohne Frontmatter) fest an den Systemprompt hängen
+    exec claude --append-system-prompt "$(awk 'n>=2; /^---$/{n++}' "$skill")" "$@"
+    ;;
+
+  worker)
+    [ $# -ge 3 ] || die "usage: orchestra worker <coder|worker|researcher> <task> <auftrag|@datei> [--cwd DIR]"
+    role="$1"; task="$2"; brief="$3"; shift 3
+    cwd="$PWD"
+    [ "${1:-}" = "--cwd" ] && cwd="$2"
+    [[ "$task" =~ ^[a-z0-9][a-z0-9_-]{0,40}$ ]] || die "task-Name: nur a-z 0-9 _ - (max 41 Zeichen)"
+    dir="$cwd/.orchestra/$task"; mkdir -p "$dir"
+    if [[ "$brief" == @* ]]; then cp "${brief#@}" "$dir/task.md"; else printf '%s\n' "$brief" > "$dir/task.md"; fi
+    msg="Task-Name: $task. Der Auftrag steht in der angehängten Datei .orchestra/$task/task.md. Gibt es .orchestra/$task/handoff.md schon, setze dort fort."
+    self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"   # lädt orchestra.env auch im Herdr-Pane
+    run="'$self' opencode run --agent $role --auto --title $task --file .orchestra/$task/task.md \"$msg\""
+    if [ "${HERDR_ENV:-}" = 1 ]; then
+      pane=$(herdr pane split --current --direction right --no-focus --cwd "$cwd" \
+             | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["pane"]["pane_id"])')
+      echo "$pane" > "$dir/pane"
+      herdr pane run "$pane" "$run 2>&1 | tee .orchestra/$task/log.txt"
+      echo "Worker $role/$task läuft in Pane $pane"
+    else
+      (cd "$cwd" && eval "$run" 2>&1 | tee "$dir/log.txt")
+    fi
+    ;;
+
+  wait)
+    [ $# -ge 1 ] || die "usage: orchestra wait <task> [timeout_s]"
+    task="$1"; timeout="${2:-3600}"; dir="$PWD/.orchestra/$task"
+    pattern="ORCHESTRA_(DONE|BLOCKED) $task"
+    if [ "${HERDR_ENV:-}" = 1 ] && [ -f "$dir/pane" ]; then
+      herdr pane wait-output "$(cat "$dir/pane")" --regex "$pattern" --timeout "$((timeout * 1000))" >/dev/null || true
+    else
+      end=$((SECONDS + timeout))
+      until grep -Eq "$pattern" "$dir/log.txt" 2>/dev/null || [ $SECONDS -ge $end ]; do sleep 5; done
+    fi
+    grep -Eo "$pattern" "$dir/log.txt" 2>/dev/null | tail -1 || echo "TIMEOUT $task"
+    ;;
+
+  status)
+    for f in "$PWD"/.orchestra/*/handoff.md; do
+      [ -f "$f" ] || { echo "(keine Tasks in $PWD/.orchestra)"; break; }
+      printf '%-28s %s\n' "$(basename "$(dirname "$f")")" "$(head -1 "$f" | sed 's/^# [^—]*— //')"
+    done
+    ;;
+
+  opencode)
+    exec opencode "$@"
+    ;;
+
+  doctor)
+    ok() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
+    no() { printf '  \033[31m✗\033[0m %s\n' "$*"; }
+    echo "Einstellungen: $ENV_FILE $([ -f "$ENV_FILE" ] || echo '(fehlt — Defaults aktiv)')"
+    for t in claude opencode herdr npx; do
+      command -v "$t" >/dev/null && ok "$t $("$t" --version 2>/dev/null | head -1)" || no "$t nicht gefunden"
+    done
+    curl -fsS -m 5 "$ORCHESTRA_OLLAMA_URL/api/version" >/dev/null && ok "Ollama $ORCHESTRA_OLLAMA_URL" || no "Ollama $ORCHESTRA_OLLAMA_URL nicht erreichbar"
+    curl -fsS -m 5 "$ORCHESTRA_OLLAMA_URL/api/tags" 2>/dev/null | grep -q '"qwen4_128k:latest"' \
+      && ok "Modell qwen4_128k vorhanden" || no "Modell qwen4_128k fehlt (install.sh legt es an)"
+    code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$ORCHESTRA_MEMORY_URL")
+    [[ "$code" =~ ^(200|307|400|405|406)$ ]] && ok "Memory-MCP $ORCHESTRA_MEMORY_URL" || no "Memory-MCP $ORCHESTRA_MEMORY_URL nicht erreichbar (HTTP $code)"
+    if [ -z "$SEARXNG_URL" ]; then echo "  – Websuche aus (SEARXNG_URL leer) — Researcher nutzt nur webfetch"
+    else curl -fsS -m 8 "$SEARXNG_URL/search?q=test&format=json" >/dev/null 2>&1 \
+      && ok "SearXNG $SEARXNG_URL (JSON-API)" || no "SearXNG $SEARXNG_URL nicht erreichbar — Researcher hat dann nur webfetch"; fi
+    [ -e "$HOME/.claude/skills/orchestra/SKILL.md" ] && ok "Claude-Skill /orchestra" || no "Claude-Skill /orchestra fehlt"
+    [ -e "$HOME/.config/opencode/agents/coder.md" ] && ok "OpenCode-Rollen" || no "OpenCode-Rollen fehlen"
+    ;;
+
+  *) sed -n '2,18p' "$0"; exit 1 ;;
+esac

@@ -1,0 +1,64 @@
+# Zentrale Konfiguration der Orchestrierung.
+# Werte können per Umgebungsvariable ORCH_<SEKTION>__<SCHLÜSSEL> überschrieben werden,
+# z. B. ORCH_MODELS__BASE_URL=http://localhost:4000/v1
+
+models:
+  # Alle Modellaufrufe laufen über den LiteLLM-Proxy (OpenAI-kompatibel).
+  base_url: http://localhost:4000/v1
+  api_key_env: LITELLM_MASTER_KEY        # Name der Env-Variable mit dem Proxy-Key
+  # Rollen -> LiteLLM-Modell-Alias (siehe config/litellm.yaml)
+  roles:
+    planner: local-planner        # Master: Planung, Koordination
+    worker: local-worker          # allgemeine Sub-Agenten
+    coder: local-coder            # Coding-Sub-Agenten (LLM-Worker-Variante)
+    reviewer: frontier-review     # unabhängiges Review (Frontier)
+    escalation: frontier-escalation  # Übernahme nach wiederholtem lokalem Scheitern
+  request_timeout: 600
+
+context:
+  # Kontextgrenze pro Sub-Agent-Session (Tokens). Bei handoff_ratio * session_budget
+  # sichert der Agent seinen Stand und der Task läuft in einer neuen Session weiter.
+  session_budget: 24000         # < num_ctx des kleinsten Worker-Modells (config/litellm.yaml)
+  handoff_ratio: 0.75
+  max_steps_per_session: 40
+  min_steps_per_session: 4      # Fortschrittsgarantie: so viele Schritte vor einem Handoff
+  max_sessions_per_task: 12
+
+review:
+  enabled: true
+  max_rounds: 2                  # Review-Runden, bevor das Ergebnis trotzdem abgeschlossen wird
+  escalate_after_failures: 2     # Fehlschläge eines Tasks, bevor das Frontier-Modell übernimmt
+
+memory:
+  mcp_url: http://localhost:8000/mcp/
+  recall_limit: 8
+  # Lesen: jeder Agent direkt. Schreiben: nur der Master (Memory-Gateway).
+  write_enabled: true
+
+workers:
+  default_kind: llm              # llm | opencode
+  opencode:
+    base_url: http://localhost:4096
+    auth_header_env: OPENCODE_AUTH   # optional: Wert für den Authorization-Header
+    model: litellm/local-coder
+    poll_interval: 5
+    session_timeout: 3600
+
+policy:
+  # Shell-Befehle, die IMMER eine menschliche Freigabe erfordern (Regex, case-insensitive).
+  critical_patterns:
+    - '\bgit\s+push\b'
+    - '\bgit\s+(reset\s+--hard|clean\s+-[a-z]*f|branch\s+-D|tag\s+-d)\b'
+    - '\bgh\s+(pr\s+(merge|close)|release|repo\s+(delete|edit)|secret)\b'
+    - '\brm\s+(-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r)\b'
+    - '\b(sudo|su|doas)\b'
+    - '\b(systemctl|service|shutdown|reboot|mkfs|dd|chmod\s+-R|chown\s+-R)\b'
+    - '\b(docker|podman)\s+(rm|rmi|system\s+prune|volume\s+rm|compose\s+down)\b'
+    - '\b(curl|wget)\b.*\|\s*(sh|bash)\b'
+    - '\b(pip|npm|uv)\s+publish\b|\btwine\s+upload\b'
+    - '\bcypher-shell\b|\bMATCH\b.*\bDELETE\b'
+  shell_timeout: 600
+
+paths:
+  state_dir: state               # Checkpoints, Handoffs, Reports (relativ zum Projekt-Root)
+  workspace_root: workspaces     # Arbeitsverzeichnisse der Jobs (falls kein --repo angegeben)
