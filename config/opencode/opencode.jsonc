@@ -13,6 +13,9 @@
   // "limit.context" sagt OpenCode, wann es komprimieren muss, und muss zu num_ctx der Variante passen.
   "providers": {
     "ollama": {
+      // Paket fest angeben: sonst kommt es erst aus dem nachgeladenen Provider-Katalog, und ein Kaltstart
+      // von "opencode run" bricht oft vorher mit "Unsupported package for ollama/…" ab (OpenCode 2.6.4).
+      "package": "@opencode/ai/providers/openai-compatible",
       "settings": { "baseURL": "__OLLAMA_URL__/v1" },
       "models": {
         "qwen4_128k:latest": { "limit": { "context": 131072, "output": 16384 } }
