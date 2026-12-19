@@ -1,3 +1,4 @@
+onboarding = false
 # Herdr-Konfiguration für die Orchestrierung (wird nach ~/.config/herdr/config.toml verlinkt).
 # Vollständige Referenz: herdr --default-config   |   Neu laden: herdr server reload-config
 
