@@ -53,7 +53,9 @@ Systemprompt, `/orchestra` musst du also nicht tippen (in einem normalen `claude
 weiterhin). Claude zerlegt den Auftrag, startet Worker in eigenen Panes und prüft deren Ergebnisse.
 Bei kritischen Schritten (push, merge, deploy, löschen) fragt es dich.
 
-Probleme? `orchestra doctor` zeigt, was fehlt oder nicht erreichbar ist.
+Probleme? `orchestra doctor` zeigt, was fehlt oder nicht erreichbar ist. Am Ende macht es einen echten Kurzaufruf an
+OpenCode mit frischem Start (`--standalone`) und meldet so auch Startfehler wie „Unsupported package“. Das dauert meist
+wenige Sekunden, höchstens 120 (änderbar mit `ORCHESTRA_DOCTOR_TIMEOUT`).
 
 Nützlich in Herdr: `ctrl+b alt+s` zeigt den Status aller Tasks, `ctrl+b alt+o` öffnet OpenCode direkt,
 `ctrl+b x` schließt ein Pane.
@@ -124,6 +126,30 @@ Sessions wird der Prompt gecacht, das erste Token kommt dann meist nach wenigen 
 Wird es zu langsam: `qwen4_96k` anlegen (98k Kontext: ähnlich schnell, etwas weniger CPU-Anteil) oder 64k
 (komplett im VRAM, ~100 tok/s). Neu messen: `uv run --no-project --with httpx python tools/bench_ctx.py --models qwen4_128k:latest`.
 
+## Parallele Worker (gemessen am 2026-12-19 auf dem Ollama-Server)
+**Empfehlung: ein Worker zur Zeit.** Ein zweiter lohnt sich nur, wenn einer davon viel auf anderes wartet als auf das
+Modell (Webseiten, lange Testläufe). Ab drei wird nur die Warteschlange länger.
+
+Ollama arbeitet gleichzeitige Anfragen hier nacheinander ab. Je 400 Token Ausgabe, kurzer Prompt, 2 Runden:
+
+| Gleichzeitige Anfragen | Durchsatz gesamt | letzte Antwort fertig nach |
+|---|---|---|
+| 1 | 69–70 tok/s | 6 s |
+| 2 | 71–75 tok/s | 11 s |
+| 3 | 70–72 tok/s | 17 s |
+
+Zwei kleine Coder-Tasks (je ein Python-Modul mit Tests), erst nacheinander, dann gleichzeitig:
+
+| Runde | nacheinander (Summe) | gleichzeitig (bis beide fertig) |
+|---|---|---|
+| 1 | 132 s, 9.822 Token | 92 s, 6.645 Token |
+| 2 | 74 s, 5.735 Token | 210 s, 13.869 Token |
+| **Durchsatz gesamt** | **76 tok/s** | **68 tok/s** |
+
+Die Laufzeiten allein sind nicht vergleichbar: Dasselbe Modell schreibt für denselben Auftrag mal doppelt so viel wie beim
+nächsten Mal. Pro Token waren zwei Worker zusammen nicht schneller, sondern etwa 10 % langsamer, und jeder einzelne lief
+nur etwa halb so schnell. Es sind nur zwei Runden, die 10 % sind also ein grober Wert.
+
 ## Websuche (SearXNG)
 SearXNG ist eine **Metasuchmaschine**. Es durchsucht nicht selbst das Web, sondern fragt Google, Bing,
 DuckDuckGo, Brave, Wikipedia, GitHub, StackOverflow und weitere gleichzeitig ab und führt die Treffer zusammen.
@@ -134,12 +160,10 @@ fallen einzelne Quellen zeitweise aus, und SearXNG liefert die Treffer der übri
 mit moderatem Volumen ist das selten ein Problem. Für sehr viele Abfragen wäre ein bezahlter Such-API-Dienst stabiler.
 
 ## Grenzen / offen
-- **Herdr-Teil ungetestet:** Er ist nach der Doku gebaut (v0.9.5), aber noch auf keiner Linux-Maschine praktisch geprüft.
-  Praktisch geprüft sind OpenCode 2.6.4 mit qwen4_128k, die Rollen, das Memory (nur lesen), die Handoff-Datei, die
-  Web-Recherche (webfetch) und der Befehl `orchestra worker/wait/status` (ohne Herdr).
-- **SearXNG noch ungetestet:** Auf diesem Rechner gibt es kein Docker. Die Einrichtung (Docker + `mcp-searxng`) ist
-  vorbereitet, aber noch nicht live geprüft.
-- **Eine GPU:** Parallele Worker teilen sich Ollama. 2–3 gleichzeitig sind sinnvoll, mehr warten in der Schlange.
+- **Praktisch geprüft** (Linux-Notebook, Ollama): OpenCode 2.6.4 mit qwen4_128k, Worker in eigenen Herdr-Panes
+  (v0.9.5), `orchestra worker/wait`, Memory (nur lesen), Handoff-Datei und Websuche über SearXNG (`mcp-searxng`).
+- **SearXNG:** DuckDuckGo antwortete im Test zeitweise mit einem CAPTCHA, die Suche lieferte trotzdem Treffer.
+- **Eine GPU:** Parallele Worker teilen sich Ollama und bringen kaum Tempo, siehe „Parallele Worker“.
 - **Isolation:** Worker laufen ohne Container. Destruktives sperrt die Deny-Liste in `opencode.jsonc`.
 
 Der frühere Python/LangGraph-Prototyp liegt mit Begründung und Tests in `legacy/langgraph-orchestrator/`.

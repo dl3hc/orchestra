@@ -10,7 +10,7 @@
 #   orchestra watch <task>          Ausgabe eines Workers live mitlesen (auch ohne Herdr-Pane)
 #   orchestra status                alle Tasks mit Status aus .orchestra/*/handoff.md
 #   orchestra opencode [args]       OpenCode interaktiv starten (mit den Adressen dieser Maschine)
-#   orchestra doctor                prüfen, ob alles erreichbar und eingerichtet ist
+#   orchestra doctor                prüfen, ob alles erreichbar und eingerichtet ist — inkl. echtem OpenCode-Kurzaufruf
 #
 # Maschinenspezifische Einstellungen: ~/.config/orchestra/orchestra.env (legt install.sh an)
 #
@@ -158,7 +158,7 @@ case "$cmd" in
     curl -fsS -m 5 "$ORCHESTRA_OLLAMA_URL/api/version" >/dev/null && ok "Ollama $ORCHESTRA_OLLAMA_URL" || no "Ollama $ORCHESTRA_OLLAMA_URL nicht erreichbar"
     curl -fsS -m 5 "$ORCHESTRA_OLLAMA_URL/api/tags" 2>/dev/null | grep -q '"qwen4_128k:latest"' \
       && ok "Modell qwen4_128k vorhanden" || no "Modell qwen4_128k fehlt (install.sh legt es an)"
-    code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$ORCHESTRA_MEMORY_URL")
+    code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$ORCHESTRA_MEMORY_URL" || true)   # || true: sonst beendet set -e das Skript beim nicht erreichbaren Server
     [[ "$code" =~ ^(200|307|400|405|406)$ ]] && ok "Memory-MCP $ORCHESTRA_MEMORY_URL" || no "Memory-MCP $ORCHESTRA_MEMORY_URL nicht erreichbar (HTTP $code)"
     if [ -z "$SEARXNG_URL" ]; then echo "  – Websuche aus (SEARXNG_URL leer) — Researcher nutzt nur webfetch"
     else curl -fsS -m 8 "$SEARXNG_URL/search?q=test&format=json" >/dev/null 2>&1 \
@@ -168,6 +168,86 @@ case "$cmd" in
     oc="$HOME/.config/opencode/opencode.jsonc"
     if [ -f "$oc" ] && ! grep -q '{env:\|__[A-Z]*_URL__' "$oc"; then ok "OpenCode-Konfiguration mit festen Adressen"
     else no "OpenCode-Konfiguration fehlt oder enthält Platzhalter/{env:…} — install.sh erneut ausführen"; fi
+    # Echter Kurzaufruf an OpenCode: erst ein realer Start zeigt Kaltstartfehler (z.B. "Unsupported
+    # package") und eine kaputte Konfiguration auf der Platte. --standalone ist Absicht: ohne das Flag
+    # antwortet der schon laufende OpenCode-Hintergrunddienst, und genau diese Fehler blieben unentdeckt.
+    # Kein --auto (keine Änderungen am System). macOS hat kein timeout-Kommando: Timeout und Abschalten
+    # der ganzen Prozessgruppe macht deshalb python3 (subprocess, start_new_session=True).
+    if command -v opencode >/dev/null; then
+      tmo="${ORCHESTRA_DOCTOR_TIMEOUT:-120}"   # Sekunden, überschreibbar per Umgebungsvariable
+      echo "  – OpenCode-Kurzaufruf (kann bis zu ${tmo} s dauern)…"
+      oc_line="$(python3 - "$tmo" <<'PY' 2>/dev/null || true
+import os, re, shutil, signal, subprocess, sys, tempfile, time
+try:
+    timeout = float(sys.argv[1])
+except (IndexError, ValueError):
+    timeout = 120.0
+ansi = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+def clean(text):
+    return [ansi.sub("", l).strip() for l in text.splitlines()]
+
+# Frischer leerer Temp-Ordner als cwd: OpenCode soll keine Projektkonfiguration finden.
+tmp = tempfile.mkdtemp(prefix="orchestra-doctor-")
+out_f, err_f = os.path.join(tmp, "stdout"), os.path.join(tmp, "stderr")
+start = time.monotonic()
+timed_out = False
+rc = None
+try:
+    with open(out_f, "wb") as so, open(err_f, "wb") as se:
+        proc = subprocess.Popen(
+            ["opencode", "run", "--standalone", "--agent", "worker", "Antworte nur mit OK"],
+            stdin=subprocess.DEVNULL, stdout=so, stderr=se, cwd=tmp,
+            start_new_session=True,   # eigene Prozessgruppe: bei Timeout wird die ganze Gruppe beendet
+        )
+        try:
+            rc = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                try:
+                    os.killpg(proc.pid, sig)
+                except OSError:
+                    break
+                time.sleep(0.3)
+            try:
+                rc = proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+    stdout_text = open(out_f, encoding="utf-8", errors="replace").read()
+    stderr_text = open(err_f, encoding="utf-8", errors="replace").read()
+except Exception as e:   # Attrappe fehlt o.Ä.: nicht abbrechen, nur melden
+    print("no OpenCode-Kurzaufruf: nicht ausführbar: %s" % e)
+    sys.exit(0)
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+elapsed = time.monotonic() - start
+out_lines = [l for l in clean(stdout_text) if l]
+err_lines = [l for l in clean(stderr_text) if l]
+# Erfolg nur bei Exit-Code 0 UND einer stdout-Zeile, die nach Trimmen/ohne Punkt genau "OK" ist.
+if not timed_out and rc == 0 and any(l.rstrip(".").strip() == "OK" for l in out_lines):
+    print("ok OpenCode-Kurzaufruf: OK (%.1f s)" % elapsed)
+    sys.exit(0)
+if timed_out:
+    reason = "keine Antwort nach %g s" % timeout
+    if err_lines:
+        reason += "; letzte stderr-Zeile: %s" % err_lines[-1]
+else:
+    reason = next((l for l in err_lines if "Error:" in l), None)
+    if reason is None:
+        reason = (err_lines or out_lines or ["Exit-Code %s" % rc])[-1]
+if "Unsupported package" in stdout_text + stderr_text:
+    reason += " — Provider-Paket fehlt in opencode.jsonc, install.sh erneut ausführen"
+print("no OpenCode-Kurzaufruf: " + reason)
+sys.exit(0)
+PY
+)"
+      case "$oc_line" in
+        ok\ *) ok "${oc_line#ok }" ;;
+        no\ *) no "${oc_line#no }" ;;
+        *)     no "OpenCode-Kurzaufruf: ${oc_line:-fehlgeschlagen}" ;;
+      esac
+    fi
     ;;
 
   *) awk 'NR>1 && /^#/ {print; next} NR>1 {exit}' "$0"; exit 1 ;;
