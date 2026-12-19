@@ -71,6 +71,7 @@ Worker auch von Hand starten (das macht Claude sonst automatisch):
 ```bash
 orchestra worker coder t1-login "Implementiere … Abnahme: pytest grün"
 orchestra wait t1-login
+orchestra watch t1-login     # Ausgabe live mitlesen
 orchestra status
 ```
 

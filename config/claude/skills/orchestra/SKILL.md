@@ -28,6 +28,9 @@ Was ein Worker an Bewertung oder Entscheidung liefert, ist nur ein **Vorschlag**
    ```bash
    orchestra worker <coder|worker|researcher> <task> "<auftrag>"   # oder @datei.md für lange Aufträge
    ```
+   Starte Worker **immer genau so**, ohne Umgebungs-Tricks (kein `env -u HERDR_ENV`, kein eigener PATH):
+   `orchestra` findet OpenCode selbst und öffnet in Herdr ein sichtbares Pane. Scheint etwas zu fehlen, führe
+   `orchestra doctor` aus und melde dem Menschen das Ergebnis, statt den Ablauf zu umgehen.
    Unabhängige Tasks startest du nacheinander, ohne auf den vorherigen zu warten. Sie laufen in eigenen Herdr-Panes.
    Hinweis: Alle Worker teilen sich eine GPU. Mehr als 2–3 parallele Worker bringen kaum etwas.
 4. **Überwachen:** `orchestra wait <task>` (blockiert bis `ORCHESTRA_DONE`/`ORCHESTRA_BLOCKED`), `orchestra status`.
@@ -50,5 +53,6 @@ Was ein Worker an Bewertung oder Entscheidung liefert, ist nur ein **Vorschlag**
 - Halte deinen eigenen Kontext schlank: Lies Handoffs und Diffs, nicht die kompletten Worker-Logs.
 
 ## Ohne Herdr
-`orchestra worker …` läuft dann im Vordergrund. Starte ihn im Hintergrund (Bash `run_in_background`) und warte mit
-`orchestra wait <task>`.
+Nur wenn `HERDR_ENV` nicht gesetzt ist (Claude läuft nicht in Herdr): `orchestra worker …` läuft dann im
+Vordergrund. Starte ihn im Hintergrund (Bash `run_in_background`), warte mit `orchestra wait <task>` und sag dem
+Menschen, dass er mit `orchestra watch <task>` mitlesen kann.

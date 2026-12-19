@@ -7,6 +7,7 @@
 #   orchestra worker <rolle> <task> <auftrag|@datei> [--cwd DIR]
 #                                   lokalen Worker (OpenCode) starten: rolle = coder | worker | researcher
 #   orchestra wait <task> [timeout_s]   warten, bis der Worker fertig oder blockiert ist
+#   orchestra watch <task>          Ausgabe eines Workers live mitlesen (auch ohne Herdr-Pane)
 #   orchestra status                alle Tasks mit Status aus .orchestra/*/handoff.md
 #   orchestra opencode [args]       OpenCode interaktiv starten (mit den Adressen dieser Maschine)
 #   orchestra doctor                prüfen, ob alles erreichbar und eingerichtet ist
@@ -24,6 +25,9 @@ ENV_FILE="${ORCHESTRA_ENV:-$HOME/.config/orchestra/orchestra.env}"
 : "${ORCHESTRA_MEMORY_URL:=http://127.0.0.1:8000/mcp/}"
 : "${SEARXNG_URL=http://127.0.0.1:8888}"   # leer = Websuche bewusst aus
 export ORCHESTRA_OLLAMA_URL ORCHESTRA_MEMORY_URL SEARXNG_URL
+# Installationsorte von OpenCode/Claude/Herdr selbst in den PATH nehmen: so findet jeder Aufruf
+# (auch in neuen Herdr-Panes) die Werkzeuge, egal ob ~/.bashrc sie kennt.
+export PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"
 SESSION="${ORCHESTRA_SESSION:-orchestra}"
 die() { echo "orchestra: $*" >&2; exit 1; }
 
@@ -61,11 +65,14 @@ case "$cmd" in
     run="'$self' opencode run --agent $role --auto --title $task --file .orchestra/$task/task.md \"$msg\""
     if [ "${HERDR_ENV:-}" = 1 ]; then
       pane=$(herdr pane split --current --direction right --no-focus --cwd "$cwd" \
-             | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["pane"]["pane_id"])')
+             | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["pane"]["pane_id"])') \
+        || die "Herdr-Pane konnte nicht angelegt werden (herdr pane split)"
       echo "$pane" > "$dir/pane"
       herdr pane run "$pane" "$run 2>&1 | tee .orchestra/$task/log.txt"
-      echo "Worker $role/$task läuft in Pane $pane"
+      echo "Worker $role/$task läuft sichtbar in Herdr-Pane $pane. Warten: orchestra wait $task"
     else
+      rm -f "$dir/pane"
+      echo "Worker $role/$task läuft OHNE Herdr-Pane (nicht in Herdr gestartet). Mitlesen: orchestra watch $task" >&2
       (cd "$cwd" && eval "$run" 2>&1 | tee "$dir/log.txt")
     fi
     ;;
@@ -81,6 +88,13 @@ case "$cmd" in
       until grep -Eq "$pattern" "$dir/log.txt" 2>/dev/null || [ $SECONDS -ge $end ]; do sleep 5; done
     fi
     grep -Eo "$pattern" "$dir/log.txt" 2>/dev/null | tail -1 || echo "TIMEOUT $task"
+    ;;
+
+  watch)
+    [ $# -ge 1 ] || die "usage: orchestra watch <task>"
+    log="$PWD/.orchestra/$1/log.txt"
+    [ -f "$log" ] || die "kein Log: $log"
+    exec tail -n 40 -f "$log"
     ;;
 
   status)
@@ -113,5 +127,5 @@ case "$cmd" in
     [ -e "$HOME/.config/opencode/agents/coder.md" ] && ok "OpenCode-Rollen" || no "OpenCode-Rollen fehlen"
     ;;
 
-  *) sed -n '2,18p' "$0"; exit 1 ;;
+  *) awk 'NR>1 && /^#/ {print; next} NR>1 {exit}' "$0"; exit 1 ;;
 esac
