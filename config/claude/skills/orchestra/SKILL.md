@@ -34,6 +34,8 @@ Was ein Worker an Bewertung oder Entscheidung liefert, ist nur ein **Vorschlag**
    Unabhängige Tasks startest du nacheinander, ohne auf den vorherigen zu warten. Sie laufen in eigenen Herdr-Panes.
    Hinweis: Alle Worker teilen sich eine GPU. Mehr als 2–3 parallele Worker bringen kaum etwas.
 4. **Überwachen:** `orchestra wait <task>` (blockiert bis `ORCHESTRA_DONE`/`ORCHESTRA_BLOCKED`), `orchestra status`.
+   Meldet `wait` `ORCHESTRA_FAILED`, ist der Worker abgestürzt oder nicht gestartet: Ursache in der Ausgabe bzw. in
+   `.orchestra/<task>/log.txt` klären, dann neu starten.
    Ein Worker in Herdr wartet auf eine Eingabe? Dann prüfst du mit `herdr agent read`/`herdr pane read`, was er
    braucht. Gib nichts blind frei.
 5. **Review (Pflicht):** Lies `.orchestra/<task>/handoff.md`, prüfe den Diff (`git diff`) und führe die Tests selbst aus.

@@ -6,7 +6,7 @@
 #   orchestra master [claude-args]  Claude Code als Master starten (Master-Prompt ist immer aktiv)
 #   orchestra worker <rolle> <task> <auftrag|@datei> [--cwd DIR]
 #                                   lokalen Worker (OpenCode) starten: rolle = coder | worker | researcher
-#   orchestra wait <task> [timeout_s]   warten, bis der Worker fertig oder blockiert ist
+#   orchestra wait <task> [timeout_s]   warten, bis der Worker fertig, blockiert oder abgestürzt ist
 #   orchestra watch <task>          Ausgabe eines Workers live mitlesen (auch ohne Herdr-Pane)
 #   orchestra status                alle Tasks mit Status aus .orchestra/*/handoff.md
 #   orchestra opencode [args]       OpenCode interaktiv starten (mit den Adressen dieser Maschine)
@@ -60,9 +60,9 @@ case "$cmd" in
     [[ "$task" =~ ^[a-z0-9][a-z0-9_-]{0,40}$ ]] || die "task-Name: nur a-z 0-9 _ - (max 41 Zeichen)"
     dir="$cwd/.orchestra/$task"; mkdir -p "$dir"
     if [[ "$brief" == @* ]]; then cp "${brief#@}" "$dir/task.md"; else printf '%s\n' "$brief" > "$dir/task.md"; fi
-    msg="Task-Name: $task. Der Auftrag steht in der angehängten Datei .orchestra/$task/task.md. Gibt es .orchestra/$task/handoff.md schon, setze dort fort."
     self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"   # lädt orchestra.env auch im Herdr-Pane
-    run="'$self' opencode run --agent $role --auto --title $task --file .orchestra/$task/task.md \"$msg\""
+    run="'$self' _run $role $task"
+    rm -f "$dir/log.txt" "$dir/pid"   # alten Lauf verwerfen, sonst sieht wait beim Neustart die alte Abschlussmeldung
     if [ "${HERDR_ENV:-}" = 1 ]; then
       pane=$(herdr pane split --current --direction right --no-focus --cwd "$cwd" \
              | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["pane"]["pane_id"])') \
@@ -77,17 +77,57 @@ case "$cmd" in
     fi
     ;;
 
+  _run)
+    # Intern (wird von worker gestartet, nicht als Benutzerbefehl führen): läuft im Projektordner
+    # des Tasks. Schreibt die eigene PID nach .orchestra/<task>/pid, damit `wait` einen Absturz
+    # erkennt, und gibt den Exit-Code von opencode weiter. Die pid-Datei bleibt bewusst liegen.
+    [ $# -ge 2 ] || die "usage: orchestra _run <rolle> <task>"
+    role="$1"; task="$2"
+    dir=".orchestra/$task"
+    echo $$ > "$dir/pid"
+    msg="Task-Name: $task. Der Auftrag steht in der angehängten Datei .orchestra/$task/task.md. Gibt es .orchestra/$task/handoff.md schon, setze dort fort."
+    rc=0
+    opencode run --agent "$role" --auto --title "$task" --file "$dir/task.md" "$msg" || rc=$?
+    exit "$rc"
+    ;;
+
   wait)
     [ $# -ge 1 ] || die "usage: orchestra wait <task> [timeout_s]"
     task="$1"; timeout="${2:-3600}"; dir="$PWD/.orchestra/$task"
     pattern="ORCHESTRA_(DONE|BLOCKED) $task"
-    if [ "${HERDR_ENV:-}" = 1 ] && [ -f "$dir/pane" ]; then
-      herdr pane wait-output "$(cat "$dir/pane")" --regex "$pattern" --timeout "$((timeout * 1000))" >/dev/null || true
-    else
-      end=$((SECONDS + timeout))
-      until grep -Eq "$pattern" "$dir/log.txt" 2>/dev/null || [ $SECONDS -ge $end ]; do sleep 5; done
-    fi
-    grep -Eo "$pattern" "$dir/log.txt" 2>/dev/null | tail -1 || echo "TIMEOUT $task"
+    grace="${ORCHESTRA_START_GRACE:-30}"   # Sekunden ohne pid-Datei, bis wir aufgeben
+    start=$SECONDS
+    end=$((start + timeout))
+    # Gleiche Schleife für beide Betriebsarten (mit und ohne Herdr): alles über log.txt + pid-Datei.
+    while :; do
+      # Abschlussmeldung im Log: Worker ist fertig oder blockiert.
+      if grep -Eq "$pattern" "$dir/log.txt" 2>/dev/null; then
+        grep -Eo "$pattern" "$dir/log.txt" | tail -1
+        exit 0
+      fi
+      # Timeout erreicht: wie bisher kein Fehler, Exit 0.
+      if [ $SECONDS -ge $end ]; then echo "TIMEOUT $task"; exit 0; fi
+      # pid-Datei vorhanden, Prozess lebt nicht mehr: Worker ist abgestürzt.
+      pid="$(cat "$dir/pid" 2>/dev/null || true)"
+      if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+        sleep 1   # tee schreibt evtl. noch; Log noch einmal auf die Abschlussmeldung prüfen
+        if grep -Eq "$pattern" "$dir/log.txt" 2>/dev/null; then
+          grep -Eo "$pattern" "$dir/log.txt" | tail -1
+          exit 0
+        fi
+        echo "ORCHESTRA_FAILED $task"
+        echo "orchestra: Worker (pid $pid) ohne Abschlussmeldung beendet; letzte Zeilen von $dir/log.txt:" >&2
+        tail -5 "$dir/log.txt" >&2 2>/dev/null || true
+        exit 1
+      fi
+      # Gar kein Prozess gestartet (keine pid-Datei) und Gnadenzeit abgelaufen.
+      if [ -z "$pid" ] && [ $((SECONDS - start)) -ge "$grace" ]; then
+        echo "ORCHESTRA_FAILED $task"
+        echo "orchestra: Worker nicht gestartet (nach ${grace}s keine $dir/pid)" >&2
+        exit 1
+      fi
+      sleep 2
+    done
     ;;
 
   watch)
