@@ -31,8 +31,9 @@ Was ein Worker an Bewertung oder Entscheidung liefert, ist nur ein **Vorschlag**
    Starte Worker **immer genau so**, ohne Umgebungs-Tricks (kein `env -u HERDR_ENV`, kein eigener PATH):
    `orchestra` findet OpenCode selbst und öffnet in Herdr ein sichtbares Pane. Scheint etwas zu fehlen, führe
    `orchestra doctor` aus und melde dem Menschen das Ergebnis, statt den Ablauf zu umgehen.
-   Unabhängige Tasks startest du nacheinander, ohne auf den vorherigen zu warten. Sie laufen in eigenen Herdr-Panes.
-   Hinweis: Alle Worker teilen sich eine GPU. Mehr als 2–3 parallele Worker bringen kaum etwas.
+   Standard ist **ein Worker zur Zeit**: Starte den nächsten Task erst, wenn der vorige fertig ist. Alle Worker teilen
+   sich eine GPU, und Ollama arbeitet Anfragen nacheinander ab; parallele Worker sind zusammen nicht schneller (gemessen,
+   siehe README). Einen zweiten startest du nur dazu, wenn einer viel auf Webseiten oder lange Tests wartet. Nie mehr als zwei.
 4. **Überwachen:** `orchestra wait <task>` (blockiert bis `ORCHESTRA_DONE`/`ORCHESTRA_BLOCKED`), `orchestra status`.
    Meldet `wait` `ORCHESTRA_FAILED`, ist der Worker abgestürzt oder nicht gestartet: Ursache in der Ausgabe bzw. in
    `.orchestra/<task>/log.txt` klären, dann neu starten.
