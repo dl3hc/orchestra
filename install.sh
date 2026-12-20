@@ -50,11 +50,12 @@ command -v node >/dev/null || warn "node fehlt: wird von den Memory-Hooks gebrau
 
 say "Ollama: $OLLAMA"
 if curl -fsS -m 5 "$OLLAMA/api/version" >/dev/null; then
-  if ! curl -fsS "$OLLAMA/api/tags" | grep -q '"qwen4_128k:latest"'; then
+  if ! curl -fsS "$OLLAMA/api/tags" | grep -q '"qwen4_64k:latest"'; then
     curl -fsS "$OLLAMA/api/tags" | grep -q '"qwen4:latest"' || curl -fsS "$OLLAMA/api/pull" -d '{"model":"qwen4:latest","stream":false}'
-    curl -fsS "$OLLAMA/api/create" -d '{"model":"qwen4_128k:latest","from":"qwen4:latest","parameters":{"num_ctx":131072},"stream":false}'
-    echo "  qwen4_128k angelegt"
-  else echo "  qwen4_128k vorhanden"; fi
+    # num_ctx 65536 passt komplett ins VRAM (~22,4 GB, gemessen ~108 tok/s); num_batch bleibt ungesetzt.
+    curl -fsS "$OLLAMA/api/create" -d '{"model":"qwen4_64k:latest","from":"qwen4:latest","parameters":{"num_ctx":65536},"stream":false}'
+    echo "  qwen4_64k angelegt"
+  else echo "  qwen4_64k vorhanden"; fi
 else warn "Ollama nicht erreichbar — später mit --ollama URL erneut ausführen."; fi
 
 say "SearXNG (Websuche)"
@@ -80,6 +81,8 @@ cat > "$CONF/orchestra.env" <<EOF
 ORCHESTRA_OLLAMA_URL=$OLLAMA
 ORCHESTRA_MEMORY_URL=$MEMORY
 SEARXNG_URL=$SEARX_URL
+# Maximale Anzahl gleichzeitig laufender Worker (maschinenweit; run_worker blockiert bis Platz frei ist)
+ORCHESTRA_MAX_WORKERS=1
 EOF
 cat "$CONF/orchestra.env"
 

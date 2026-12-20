@@ -3,9 +3,16 @@
 #
 #   orchestra                       Herdr-Session "orchestra" öffnen (bzw. wieder verbinden)
 #   orchestra stop                  Session beenden: alle Panes, Claude und Worker (Abkoppeln statt beenden: ctrl+b q)
-#   orchestra master [claude-args]  Claude Code als Master starten (Master-Prompt ist immer aktiv)
+#   orchestra master [--full] [claude-args]
+#                                   Claude Code als Master starten: schlank (eigener Prompt, nur Bash/Read/Edit/Write
+#                                   und Memory, spart Kontingent) oder mit --full in vollem Umfang
 #   orchestra worker <rolle> <task> <auftrag|@datei> [--cwd DIR]
 #                                   lokalen Worker (OpenCode) starten: rolle = coder | worker | researcher
+#   orchestra run <rolle> <task> <auftrag|@datei> [--check "<befehl>"] [--retries N] [--timeout S]
+#                                   Worker starten, warten, optional Abnahme-Befehl (bei Fehlschlag
+#                                   automatischer Neustart mit Rückmeldung im Auftrag), genau einen
+#                                   Kurzbericht ausgeben. Exit: 0 DONE, 1 FAILED, 2 BLOCKED,
+#                                   3 Abnahme gescheitert, 4 Timeout
 #   orchestra wait <task> [timeout_s]   warten, bis der Worker fertig, blockiert oder abgestürzt ist
 #   orchestra watch <task>          Ausgabe eines Workers live mitlesen (auch ohne Herdr-Pane)
 #   orchestra status                alle Tasks mit Status aus .orchestra/*/handoff.md
@@ -46,9 +53,12 @@ case "$cmd" in
 
   master)
     command -v claude >/dev/null || die "claude nicht installiert (siehe README)"
+    repo="$(python3 -c 'import os,sys; print(os.path.dirname(os.path.dirname(os.path.realpath(sys.argv[1]))))' "$0")"
+    if [ "${1:-}" != --full ]; then exec python3 "$repo/tools/run_master.py" "$@"; fi
+    # --full: Claude Code mit allem (Nutzereinstellungen, Regeln, Skills, Subagents, alle MCP-Server)
+    shift
     skill="$HOME/.claude/skills/orchestra/SKILL.md"
     [ -f "$skill" ] || die "Master-Prompt fehlt: $skill (install.sh ausführen)"
-    # Rolle + Ablauf aus der Skill-Datei (ohne Frontmatter) fest an den Systemprompt hängen
     exec claude --append-system-prompt "$(awk 'n>=2; /^---$/{n++}' "$skill")" "$@"
     ;;
 
@@ -79,16 +89,27 @@ case "$cmd" in
 
   _run)
     # Intern (wird von worker gestartet, nicht als Benutzerbefehl führen): läuft im Projektordner
-    # des Tasks. Schreibt die eigene PID nach .orchestra/<task>/pid, damit `wait` einen Absturz
-    # erkennt, und gibt den Exit-Code von opencode weiter. Die pid-Datei bleibt bewusst liegen.
+    # des Tasks. Die Aufsicht (pid-Datei für `wait`, maschinenweites Worker-Limit,
+    # Komprimierungs-Grenze, stats.json) steckt in tools/run_worker.py. Repo-Pfad über den
+    # aufgelösten Symlink von $0 bestimmen (~/.local/bin/orchestra → Repo; readlink -f gibt es
+    # auf altem macOS nicht, daher os.path.realpath).
     [ $# -ge 2 ] || die "usage: orchestra _run <rolle> <task>"
-    role="$1"; task="$2"
-    dir=".orchestra/$task"
-    echo $$ > "$dir/pid"
-    msg="Task-Name: $task. Der Auftrag steht in der angehängten Datei .orchestra/$task/task.md. Gibt es .orchestra/$task/handoff.md schon, setze dort fort."
-    rc=0
-    opencode run --agent "$role" --auto --title "$task" --file "$dir/task.md" "$msg" || rc=$?
-    exit "$rc"
+    repo="$(python3 -c 'import os,sys; print(os.path.dirname(os.path.dirname(os.path.realpath(sys.argv[1]))))' "$0")"
+    exec python3 "$repo/tools/run_worker.py" "$1" "$2"
+    ;;
+
+  run)
+    # orchestrierter Einzel-Lauf: Worker starten (wie worker, auch mit Herdr-Pane), warten
+    # (wie wait), optional Abnahme-Befehl mit Neustarts, genau ein Kurzbericht auf stdout.
+    # Die komplette Logik ab „warten“ sitzt in tools/run_report.py.
+    [ $# -ge 3 ] || die "usage: orchestra run <coder|worker|researcher> <task> <auftrag|@datei> [--check \"<befehl>\"] [--retries N] [--timeout S]"
+    role="$1"; task="$2"; brief="$3"; shift 3
+    [[ "$task" =~ ^[a-z0-9][a-z0-9_-]{0,40}$ ]] || die "task-Name: nur a-z 0-9 _ - (max 41 Zeichen)"
+    cwd="$PWD"
+    dir="$cwd/.orchestra/$task"; mkdir -p "$dir"
+    if [[ "$brief" == @* ]]; then cp "${brief#@}" "$dir/brief.md"; else printf '%s\n' "$brief" > "$dir/brief.md"; fi
+    repo="$(python3 -c 'import os,sys; print(os.path.dirname(os.path.dirname(os.path.realpath(sys.argv[1]))))' "$0")"
+    exec python3 "$repo/tools/run_report.py" "$role" "$task" "$dir/brief.md" "$@" --orchestra "$0"
     ;;
 
   wait)
@@ -140,7 +161,11 @@ case "$cmd" in
   status)
     for f in "$PWD"/.orchestra/*/handoff.md; do
       [ -f "$f" ] || { echo "(keine Tasks in $PWD/.orchestra)"; break; }
-      printf '%-28s %s\n' "$(basename "$(dirname "$f")")" "$(head -1 "$f" | sed 's/^# [^—]*— //')"
+      task="$(basename "$(dirname "$f")")"
+      state="$(head -1 "$f" | sed 's/^# [^—]*— //')"
+      pid="$(cat "$PWD/.orchestra/$task/pid" 2>/dev/null || true)"
+      if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then state="$state (läuft)"; fi
+      printf '%-28s %s\n' "$task" "$state"
     done
     ;;
 
@@ -156,8 +181,8 @@ case "$cmd" in
       command -v "$t" >/dev/null && ok "$t $("$t" --version 2>/dev/null | head -1)" || no "$t nicht gefunden"
     done
     curl -fsS -m 5 "$ORCHESTRA_OLLAMA_URL/api/version" >/dev/null && ok "Ollama $ORCHESTRA_OLLAMA_URL" || no "Ollama $ORCHESTRA_OLLAMA_URL nicht erreichbar"
-    curl -fsS -m 5 "$ORCHESTRA_OLLAMA_URL/api/tags" 2>/dev/null | grep -q '"qwen4_128k:latest"' \
-      && ok "Modell qwen4_128k vorhanden" || no "Modell qwen4_128k fehlt (install.sh legt es an)"
+    curl -fsS -m 5 "$ORCHESTRA_OLLAMA_URL/api/tags" 2>/dev/null | grep -q '"qwen4_64k:latest"' \
+      && ok "Modell qwen4_64k vorhanden" || no "Modell qwen4_64k fehlt (install.sh legt es an)"
     code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$ORCHESTRA_MEMORY_URL" || true)   # || true: sonst beendet set -e das Skript beim nicht erreichbaren Server
     [[ "$code" =~ ^(200|307|400|405|406)$ ]] && ok "Memory-MCP $ORCHESTRA_MEMORY_URL" || no "Memory-MCP $ORCHESTRA_MEMORY_URL nicht erreichbar (HTTP $code)"
     if [ -z "$SEARXNG_URL" ]; then echo "  – Websuche aus (SEARXNG_URL leer) — Researcher nutzt nur webfetch"

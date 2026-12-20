@@ -9,7 +9,7 @@
 
   // ── Lokale Modelle (Ollama) ───────────────────────────────────────────
   // Alle lokalen Rollen nutzen dasselbe Modell, so muss Ollama nicht zwischen Modellen im VRAM wechseln.
-  // qwen4_128k = qwen4:latest mit num_ctx 131072 (gemessen: ~63–68 tok/s bis 92k Prompt, siehe README).
+  // qwen4_64k = qwen4:latest mit num_ctx 65536 (gemessen: ~108 tok/s, komplett im VRAM (22,4 GB)).
   // "limit.context" sagt OpenCode, wann es komprimieren muss, und muss zu num_ctx der Variante passen.
   "providers": {
     "ollama": {
@@ -18,7 +18,7 @@
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": { "baseURL": "__OLLAMA_URL__/v1" },
       "models": {
-        "qwen4_128k:latest": { "limit": { "context": 131072, "output": 16384 } }
+        "qwen4_64k:latest": { "limit": { "context": 65536, "output": 16384 } }
       }
     }
   },
@@ -27,8 +27,8 @@
   "default_agent": "worker",
   // Modell auch für alles ohne eigene Angabe (Hilfs-Agents, Titel, Zusammenfassungen):
   // sonst sucht OpenCode einen Standard-Anbieter, der hier nicht konfiguriert ist
-  "model": "ollama/qwen4_128k:latest",
-  "small_model": "ollama/qwen4_128k:latest",
+  "model": "ollama/qwen4_64k:latest",
+  "small_model": "ollama/qwen4_64k:latest",
 
   // ── Werkzeuge per MCP ───────────────────────────────────────────────────────────
   // memory:  persistentes Neo4j-Memory (Worker dürfen nur lesen, siehe permissions)
@@ -44,7 +44,9 @@
   // Kurz bevor der Kontext voll ist, fasst OpenCode die Sitzung zusammen und arbeitet mit
   // frischem Kontext weiter. Der dauerhafte Arbeitsstand steht zusätzlich in
   // .orchestra/<task>/handoff.md (siehe AGENTS.md).
-  "compaction": { "auto": true, "buffer": "15%", "keep": { "tokens": 12000 } },
+  // "background": false — Zusammenfassung auf Vorrat aus, weil Ollama nur eine Anfrage zur
+  // Zeit bearbeitet und der Worker sonst bis zu 59 s stillstände.
+  "compaction": { "auto": true, "buffer": "15%", "keep": { "tokens": 12000 }, "background": false },
 
   // ── Was Worker NIE dürfen (gilt für alle Rollen) ───────────────────────────────
   // Die letzte passende Regel gewinnt. Kritisches entscheidet der Master bzw. der Mensch.
@@ -64,6 +66,9 @@
     { "action": "memory_create_relations",    "resource": "*", "effect": "deny" },
     { "action": "memory_delete_entities",     "resource": "*", "effect": "deny" },
     { "action": "memory_delete_observations", "resource": "*", "effect": "deny" },
-    { "action": "memory_delete_relations",    "resource": "*", "effect": "deny" }
+    { "action": "memory_delete_relations",    "resource": "*", "effect": "deny" },
+    // nur im Fork mit Traversierung vorhanden; Worker lesen (get_neighbors, find_path), sperren aber nichts
+    { "action": "memory_acquire_lock",        "resource": "*", "effect": "deny" },
+    { "action": "memory_release_lock",        "resource": "*", "effect": "deny" }
   ]
 }

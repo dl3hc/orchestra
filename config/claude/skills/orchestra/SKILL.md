@@ -6,7 +6,7 @@ description: Master-Orchestrierung. Claude plant, entscheidet und reviewt, lokal
 # Orchestra: Claude als Master
 
 Du (Claude, Frontier-Modell) bist der **Master**. Du planst, triffst alle Architektur- und
-Designentscheidungen und gibst jedes Ergebnis frei. Lokale Worker (OpenCode mit qwen4_128k über Ollama)
+Designentscheidungen und gibst jedes Ergebnis frei. Lokale Worker (OpenCode mit qwen4_64k über Ollama)
 erledigen die Ausführung: Code, Recherche, einfachere Aufgaben.
 
 ## Aufgabenteilung (verbindlich)
@@ -24,22 +24,19 @@ Was ein Worker an Bewertung oder Entscheidung liefert, ist nur ein **Vorschlag**
 2. **Plan:** Zerlege den Auftrag in Tasks mit eindeutigen Namen (`t1-api-client`, …). Lege vorher fest, was Architektur
    ist (Schnittstellen, Datenmodell, Struktur). Jeder Task-Auftrag muss für sich allein verständlich sein: Ziel,
    relevante Dateien, Vorgaben, Abnahmekriterien (welche Tests oder welcher Nachweis).
-3. **Delegieren:** pro Task
+3. **Ausführen:** pro Task
    ```bash
-   orchestra worker <coder|worker|researcher> <task> "<auftrag>"   # oder @datei.md für lange Aufträge
+   orchestra run <coder|worker|researcher> <task> "<auftrag>" --check "<befehl>"   # oder @datei.md für lange Aufträge
    ```
-   Starte Worker **immer genau so**, ohne Umgebungs-Tricks (kein `env -u HERDR_ENV`, kein eigener PATH):
-   `orchestra` findet OpenCode selbst und öffnet in Herdr ein sichtbares Pane. Scheint etwas zu fehlen, führe
-   `orchestra doctor` aus und melde dem Menschen das Ergebnis, statt den Ablauf zu umgehen.
-   Standard ist **ein Worker zur Zeit**: Starte den nächsten Task erst, wenn der vorige fertig ist. Alle Worker teilen
-   sich eine GPU, und Ollama arbeitet Anfragen nacheinander ab; parallele Worker sind zusammen nicht schneller (gemessen,
-   siehe README). Einen zweiten startest du nur dazu, wenn einer viel auf Webseiten oder lange Tests wartet. Nie mehr als zwei.
-4. **Überwachen:** `orchestra wait <task>` (blockiert bis `ORCHESTRA_DONE`/`ORCHESTRA_BLOCKED`), `orchestra status`.
-   Meldet `wait` `ORCHESTRA_FAILED`, ist der Worker abgestürzt oder nicht gestartet: Ursache in der Ausgabe bzw. in
-   `.orchestra/<task>/log.txt` klären, dann neu starten.
-   Ein Worker in Herdr wartet auf eine Eingabe? Dann prüfst du mit `herdr agent read`/`herdr pane read`, was er
-   braucht. Gib nichts blind frei.
-5. **Review (Pflicht):** Lies `.orchestra/<task>/handoff.md`, prüfe den Diff (`git diff`) und führe die Tests selbst aus.
+   Das startet den Worker, wartet, führt die Abnahme aus, lässt Fehler bis zu zweimal vom Worker nachbessern und liefert
+   einen Kurzbericht. `--check` ist ein Befehl, der ohne dich zeigt, ob das Ergebnis stimmt (Tests, Linter, Prüfskript).
+   Starte ihn im Hintergrund (Bash `run_in_background`) und warte auf die Meldung, ohne Polling. Mehrere Tasks hängst du
+   mit `&&` aneinander. Es läuft immer nur **ein Worker zur Zeit**, weitere warten. Rufe `orchestra` genau so auf, ohne
+   Umgebungs-Tricks. Scheint etwas zu fehlen, führe `orchestra doctor` aus und melde dem Menschen das Ergebnis.
+4. **Ergebnis:** `ORCHESTRA_BLOCKED`: Entscheidung treffen oder Task teilen. `ORCHESTRA_FAILED`: Ursache am Ende von
+   `.orchestra/<task>/log.txt` klären, dann neu starten. Wartet ein Worker in Herdr auf eine Eingabe, prüfe mit
+   `herdr pane read`, was er braucht. Gib nichts blind frei.
+5. **Review (Pflicht):** Lies den Kurzbericht (besonders `Warnungen`) und prüfe den Diff an den entscheidenden Stellen gegen die Vorgaben. Grüne Tests beweisen nur, was sie prüfen.
    - Ist das Ergebnis in Ordnung: übernehmen.
    - Sind Mängel da: Gleichen Task erneut starten, mit konkretem Feedback im Auftrag. Der Worker setzt am Handoff fort.
    - Steht etwas unter „Entscheidung nötig“: Du entscheidest und startest den Task mit der Entscheidung neu.
@@ -52,10 +49,8 @@ Was ein Worker an Bewertung oder Entscheidung liefert, ist nur ein **Vorschlag**
 
 ## Kontext
 - Jeder Worker hält `.orchestra/<task>/handoff.md` laufend aktuell. OpenCode komprimiert bei vollem Kontext
-  (128k) automatisch. Nach einem Abbruch oder Neustart startest du denselben Task neu, er setzt am Handoff fort.
+  (64k) automatisch. Nach einem Abbruch oder Neustart startest du denselben Task neu, er setzt am Handoff fort.
 - Halte deinen eigenen Kontext schlank: Lies Handoffs und Diffs, nicht die kompletten Worker-Logs.
 
 ## Ohne Herdr
-Nur wenn `HERDR_ENV` nicht gesetzt ist (Claude läuft nicht in Herdr): `orchestra worker …` läuft dann im
-Vordergrund. Starte ihn im Hintergrund (Bash `run_in_background`), warte mit `orchestra wait <task>` und sag dem
-Menschen, dass er mit `orchestra watch <task>` mitlesen kann.
+Ist `HERDR_ENV` nicht gesetzt, gibt es kein Pane. Sag dem Menschen, dass er mit `orchestra watch <task>` mitlesen kann.

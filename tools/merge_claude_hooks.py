@@ -8,7 +8,8 @@ import json, os, shutil, sys, time
 
 MARK = "# orchestra-memory"
 src, dst, url = sys.argv[1:4]
-ours = json.loads(open(src, encoding="utf-8").read().replace("__MEMORY_URL__", url))["hooks"]
+repo = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+ours = json.loads(open(src, encoding="utf-8").read().replace("__MEMORY_URL__", url).replace("__REPO__", repo))["hooks"]
 settings = json.load(open(dst, encoding="utf-8")) if os.path.exists(dst) else {}
 if os.path.exists(dst):
     shutil.copy2(dst, f"{dst}.bak-{time.strftime('%Y%m%d%H%M%S')}")

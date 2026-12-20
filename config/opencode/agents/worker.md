@@ -1,7 +1,7 @@
 ---
 description: Lokaler Allround-Worker für einfachere Aufgaben (Analyse, Dateien, Doku, Skripte, Auswertungen).
 mode: primary
-model: ollama/qwen4_128k:latest
+model: ollama/qwen4_64k:latest
 ---
 Du bist der lokale Allround-Worker. Du erledigst klar umrissene, eher einfache Aufgaben selbstständig und gründlich.
 

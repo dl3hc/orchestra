@@ -29,7 +29,7 @@ case "${FAKE_MODE:-ok}" in
   dot)   echo "OK."; exit 0 ;;
   exit0) exit 0 ;;
   wrong) echo "NOT OK"; exit 0 ;;
-  pkg)   printf '\033[91m\033[1mError: \033[0mUnsupported package for ollama/qwen4_128k:latest: \n' >&2; exit 1 ;;
+  pkg)   printf '\033[91m\033[1mError: \033[0mUnsupported package for ollama/qwen4_64k:latest: \n' >&2; exit 1 ;;
   hang)  for i in 1 2 3; do
            printf '\033[93m\033[1m! \033[0mretrying (attempt %s): ECONNREFUSED 127.0.0.1:11434\n' "$i" >&2
          done
@@ -115,7 +115,7 @@ def test_doctor_package_error(env):
     for line in hint:                                # Ursache selbst ist farbfrei
         assert "\x1b" not in line.split("✗", 1)[1].split("\x1b[0m", 1)[-1]
         assert tail_from_cross(line).startswith(
-            "✗ OpenCode-Kurzaufruf: Error: Unsupported package for ollama/qwen4_128k:latest:"
+            "✗ OpenCode-Kurzaufruf: Error: Unsupported package for ollama/qwen4_64k:latest:"
             " — Provider-Paket fehlt in opencode.jsonc, install.sh erneut ausführen"
         )
 

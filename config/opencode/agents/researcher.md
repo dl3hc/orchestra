@@ -1,7 +1,7 @@
 ---
 description: Lokaler Recherche-Worker. Sucht und liest Webquellen, Doku und Code und fasst belegt zusammen.
 mode: primary
-model: ollama/qwen4_128k:latest
+model: ollama/qwen4_64k:latest
 permissions:
   - action: edit
     resource: "*"

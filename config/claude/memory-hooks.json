@@ -1,5 +1,5 @@
 {
-  "_comment": "Memory-Hooks für Claude Code (alle Projekte). install.sh fügt sie in ~/.claude/settings.json ein; __MEMORY_URL__ wird ersetzt. Erkennungsmarke: # orchestra-memory",
+  "_comment": "Memory-Hooks für Claude Code (alle Projekte). install.sh fügt sie in ~/.claude/settings.json ein; __MEMORY_URL__ und __REPO__ werden ersetzt. Erkennungsmarke: # orchestra-memory",
   "hooks": {
     "PreToolUse": [
       {
@@ -20,10 +20,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "rm -f /tmp/stop-sentinel 2>/dev/null; printf '{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"Memory-first loop: (1) RECALL via search_memories / find_memories_by_name BEFORE source/file tools — NOT read_graph (it dumps the whole store as text; it is an orientation map of last resort, never an answer source). (2) Memory is authoritative for decisions, design, relationships, status; the live source is ground truth for current artifact state. (3) After the task, write back durable knowledge with TYPED edges (PREFERS for preferences, HAS_PART for decomposition, a specific type otherwise — never RELATED_TO by default); do not invent low-value writes. TRAVERSAL: if the answer depends on a relationship between 2+ entities, chain find_memories_by_name hop-by-hop along edges — never infer a cross-entity link from a single read_graph scan. Self-check before answering: did I traverse edges, or just read text?\"}}'; exit 0  # orchestra-memory",
-            "shell": "bash",
-            "timeout": 10,
-            "statusMessage": "Memory-first loop armed (RULE 1-3)"
+            "command": "python3 '__REPO__/tools/memory_hook.py'  # orchestra-memory",
+            "timeout": 10
           }
         ]
       }
@@ -33,8 +31,29 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if [ -f /tmp/stop-sentinel ]; then exit 0; fi; touch /tmp/stop-sentinel; printf '{\"decision\":\"block\",\"reason\":\"RULE 3 (write-back): before stopping, reflect — did this turn produce durable knowledge (a decision, architecture, relationship, or status change)? If yes, write it now via create_entities / add_observations / create_relations (decomposed per rules/principles.md; TYPED edges — PREFERS/HAS_PART, not RELATED_TO). If not, just stop — do NOT invent low-value writes to satisfy this prompt; noise writes degrade future retrieval.\"}'; exit 0  # orchestra-memory",
-            "shell": "bash",
+            "command": "python3 '__REPO__/tools/memory_hook.py'  # orchestra-memory",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 '__REPO__/tools/memory_hook.py'  # orchestra-memory",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 '__REPO__/tools/memory_hook.py'  # orchestra-memory",
             "timeout": 10
           }
         ]
