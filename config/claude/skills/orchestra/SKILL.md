@@ -21,6 +21,8 @@ Was ein Worker an Bewertung oder Entscheidung liefert, ist nur ein **Vorschlag**
 
 ## Ablauf
 1. **Recall:** Suche im Memory (`search_memories`, `find_memories_by_name`) nach Projekt, Entscheidungen und Präferenzen.
+   Willst du vom ausdrücklich gewünschten Umfang abweichen, frage mit Empfehlung, **bevor** du etwas änderst. Den
+   technischen Weg darfst du vereinfachen, wenn alle Anforderungen erfüllt bleiben.
 2. **Plan:** Zerlege den Auftrag in Tasks mit eindeutigen Namen (`t1-api-client`, …). Lege vorher fest, was Architektur
    ist (Schnittstellen, Datenmodell, Struktur). Jeder Task-Auftrag muss für sich allein verständlich sein: Ziel,
    relevante Dateien, Vorgaben, Abnahmekriterien (welche Tests oder welcher Nachweis).
