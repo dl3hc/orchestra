@@ -9,10 +9,22 @@
 - **Source layer:** current state of the actual source (files, documents, systems, live data) → always ground truth for time-sensitive or ephemeral details
 - Workflow: memory orients → source confirms current state. Never substitute memory for live data.
 
-**RULE 3 — Write-back mandatory:** After any task reflect: new stable knowledge, insight, pattern, or **project status change**? Yes → write to MCP. No → don't.
+**RULE 3 — Write-back mandatory:** Write as soon as something durable is settled (decision, verified finding, structure, status change), not only at the end of the task. After any task reflect: new stable knowledge, insight, pattern, or **project status change**? Yes → write to MCP. No → don't.
 - **Status change always triggers write:** new capability added, state changed, integration validated/invalidated, open item resolved/added. The source records the detail; memory records *what exists and was verified* — a future session can't discover that without consulting the source.
 
 **Workflow:** `recall → model from memory → read only missing → implement → reflect → write`
+
+### What the hooks do (and what they leave to you)
+These rules apply on their own: there is **no** reminder on every prompt. The hook (`tools/memory_hook.py` in the
+orchestra repo) is only a safety net and speaks up in three situations:
+
+| You see | Meaning | Do |
+|---|---|---|
+| `MEMORY-CHECK` attached to a user message | Work since the last memory write is still unreviewed | Answer the user's request; write what is durable along the way. No separate step, no comment about it |
+| `MEMORY-CHECK` when you stop (only after a lot of work) | Same, asked once | Write what is durable, or write nothing. Then finish with one short line; your report above stays valid, do not repeat or replace it |
+| Session start: "Offen aus früheren Sitzungen" + file paths | An earlier session ended with unreviewed work | When convenient: read the file, verify, write what is durable, delete the file |
+
+A `MEMORY-CHECK` is never a request to invent an entry. Most of the time, having written in time, you will not see one.
 
 ---
 
@@ -42,7 +54,10 @@
 ## Recall
 
 **When:** before answering anything about prior decisions, known entities, or ambiguous context.
-**Tools:** `search_memories` (fuzzy/fulltext) | `find_memories_by_name` (exact + connected children). `read_graph` returns the *entire* store as one text blob — it is an orientation map of last resort, never a recall or answer tool: any answer built from a `read_graph` scan is reading text, not traversing the graph.
+**Tools:** `search_memories` (fuzzy/fulltext) | `find_memories_by_name` (exact + connected children). Depending on the server also `find_path`, `get_neighbors`, `get_map`: use them if they are in your tool list, otherwise chain `find_memories_by_name`. `read_graph` returns the *entire* store as one text blob — it is an orientation map of last resort, never a recall or answer tool: any answer built from a `read_graph` scan is reading text, not traversing the graph.
+**Search results may be shortened:** newer servers return only the best hits (`limit`, default 8) and cut each observation
+(ending in `…[truncated]`). So search narrowly, raise `limit` if the expected node is missing, and load the full text with
+`find_memories_by_name` before you rely on a detail, and always before `delete_observations` (it needs the exact text).
 **Ranking:** relevance then recency. Verify time-sensitive claims against the live source.
 
 **Tool selection by scenario:**
@@ -50,22 +65,25 @@
 |---|---|
 | Known entity name | `find_memories_by_name` |
 | Unknown name, content known | `search_memories` → then `find_memories_by_name` on hits |
-| Multi-hop across edge types | `find_memories_by_name` chained sequentially |
-| Graph orientation only (rare) | `read_graph` — map only; never the basis of an answer |
+| How are A and B connected | `find_path` (exact names); without it: `find_memories_by_name` chained |
+| Surroundings of a node, 2+ hops | `get_neighbors` (depth 2, structure only), then load the relevant nodes by name; without it: chained |
+| Graph orientation only (rare) | `get_map`; without it `read_graph` — map only; never the basis of an answer |
 
 ---
 
 ## Traversal Protocol (Multi-Hop)
 
 `find_memories_by_name` returns 1 hop: the entity + its immediate neighbors + their relations.
-For questions that span multiple entities or require inference across nodes, chain calls.
+For questions that span multiple entities or require inference across nodes, use `find_path` / `get_neighbors` if available:
+they follow the typed edges on the server in one call. If they are missing or fail, chain calls as below. Either way the
+edges give you the route; read the observations of the nodes on it before you answer.
 
 **When to traverse:**
 - Question connects multiple entities (A → B → C)
 - Answer requires reasoning across several nodes
 - `search_memories` finds nodes but the connection between them is unclear
 
-**Procedure:**
+**Procedure without `find_path` / `get_neighbors`:**
 1. Identify seed node (closest to the question)
 2. `find_memories_by_name(["Seed"])` → read neighbors + edge types
 3. Select relevant edge type (per neo4j-schema.md vocabulary: DEPENDS_ON, HAS_PART, CAUSES, etc.)
@@ -84,7 +102,7 @@ E, R, B, V somewhere in the text" and guesses the connection is **not** traversa
 failure this protocol exists to prevent.
 
 **Self-check (before answering).** Does my answer depend on a relationship between 2+ entities? If
-yes: did I expand each one with `find_memories_by_name` and follow typed edges hop-by-hop? If I only
+yes: did I follow typed edges, with `find_path` / `get_neighbors` or hop-by-hop with `find_memories_by_name`? If I only
 called `read_graph`, or only made a single lookup, I have **not** traversed — go back and chain the
 calls before answering.
 
