@@ -42,6 +42,44 @@ Der Installer trägt sie fest in `~/.config/opencode/opencode.jsonc` ein (eine K
 `config/opencode/opencode.jsonc`) und merkt sie sich in `~/.config/orchestra/orchestra.env`.
 Alles andere ist auf allen Rechnern identisch und liegt im Repo. Nach Änderungen an der Vorlage: `install.sh` erneut ausführen.
 
+**Windows:** Wie du WSL2 einrichtest, steht im nächsten Abschnitt.
+
+### Windows mit WSL2
+Nativ unter Windows (PowerShell) läuft orchestra nicht: Es braucht Bash und Unix-Dateisperren.
+Unter WSL2 läuft es wie unter Linux (getestet).
+
+**WSL einrichten:** PowerShell als Administrator öffnen, dann:
+```powershell
+wsl --install -d Ubuntu       # danach Windows neu starten
+# Ubuntu nicht auf C: ablegen? Stattdessen (braucht ein aktuelles WSL, vorher `wsl --update`):
+wsl --install -d Ubuntu --location D:\WSL\Ubuntu
+# schon installiert? Verschieben:
+wsl --shutdown
+wsl --manage Ubuntu --move D:\WSL\Ubuntu
+```
+Ubuntu starten: Startmenü „Ubuntu“ oder `wsl -d Ubuntu` in PowerShell / Windows Terminal. Beim ersten
+Start legst du den Linux-Benutzer und das Passwort an. `wsl -d Ubuntu --cd ~` startet im Linux-Home.
+
+**Voraussetzungen in Ubuntu:** `git`, `curl`, `python3` und Node.js >= 22 (die Version aus den
+Ubuntu-Paketen ist oft zu alt). Für die lokale Websuche Docker, z. B. Docker Desktop mit WSL-Integration.
+
+**Installieren:** wie unter Linux. Ollama und Memory auf einem anderen Rechner? Nur die Adressen angeben:
+```bash
+curl -fsSL https://raw.githubusercontent.com/dl3hc/orchestra/main/install.sh | bash -s -- \
+  --ollama http://<server>:11434 --memory http://<server>:8000/mcp/ --searxng local
+# ohne Docker: --searxng none
+```
+Danach `orchestra doctor`. Claude Code braucht in WSL eine eigene Anmeldung.
+
+**Dienste auf einem anderen Rechner:** Lauscht das Memory dort nur auf 127.0.0.1, hole es per SSH-Tunnel
+aus WSL heran und halte ihn offen (eigenes Fenster): `ssh -N -L 8000:127.0.0.1:8000 <benutzer>@<server>`.
+Und gib install.sh dafür `--memory http://127.0.0.1:8000/mcp/` mit. WSL hat ein eigenes `~/.ssh`: Der
+Schlüssel muss dort liegen. Ein Tunnel, der unter Windows läuft, ist in WSL standardmäßig nicht über 127.0.0.1 erreichbar.
+
+**Dateien:** Windows-Laufwerke liegen in WSL unter `/mnt/c` und `/mnt/d`; WSL-Dateien siehst du im Explorer
+unter `\\wsl$\Ubuntu\home\<name>`. Projekte besser im Linux-Home ablegen: `/mnt/c` ist deutlich langsamer, und
+CRLF-Zeilenenden und Dateirechte machen dort eher Ärger.
+
 ## Benutzen
 ```bash
 cd ~/projekte/mein-projekt     # im Projekt, an dem gearbeitet werden soll
