@@ -202,10 +202,9 @@ def test_second_worker_waits_until_first_finished(env, project, procs):
     assert len(spans) == 2, spans
     spans.sort()
     assert spans[1][0] >= spans[0][1], f"Worker haben überlappt: {spans}"
-    # Genau einer der beiden Worker musste warten und meldet das genau einmal (im eigenen Log;
-    # welcher das war, ist ein Start-Race — geprüft wird über beide Logs zusammen).
-    logs = [Path(project) / ".orchestra" / t / "log.txt" for t in ("eins", "zwei")]
-    meldungen = sum(log.read_text().count("wartet auf freien Worker-Platz") for log in logs)
+    # Genau einer der beiden Läufe musste warten und meldet das genau einmal. Im selben Projekt wartet schon
+    # `run` (stderr), nicht erst der Worker; welcher das war, ist ein Start-Race.
+    meldungen = (err1 + err2).count("wartet auf freien Worker-Platz")
     assert meldungen == 1, meldungen
 
 
@@ -213,7 +212,8 @@ def test_slot_freed_after_sigkill_of_supervisor(env, project, procs):
     """Wird run_worker (Aufsicht) per SIGKILL beendet, gibt das den Slot frei: der nächste
     Worker läuft sofort durch statt endlos zu warten."""
     env["FAKE_MODE"] = "hang"
-    p1 = start_run(project, env, procs, task="erstes")
+    # ohne Neustart: sonst behält der erste Lauf seinen Platz im Projekt, bis auch der Neustart zu Ende ist
+    p1 = start_run(project, env, procs, "erstes", "Ein Auftrag", "--retries", "0")
     pidfile = Path(project) / ".orchestra" / "erstes" / "pid"
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline and not pidfile.exists():

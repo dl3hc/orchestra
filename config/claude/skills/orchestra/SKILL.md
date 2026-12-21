@@ -37,10 +37,13 @@ Was ein Worker an Bewertung oder Entscheidung liefert, ist nur ein **Vorschlag**
    ```
    Das startet den Worker, wartet, führt die Abnahme aus, lässt Fehler bis zu zweimal vom Worker nachbessern und liefert
    einen Kurzbericht. `--check` ist ein Befehl, der ohne dich zeigt, ob das Ergebnis stimmt (Tests, Linter, Prüfskript).
-   Starte ihn im Hintergrund (Bash `run_in_background`) und warte auf die Meldung, ohne Polling. Mehrere Tasks hängst du
-   mit `&&` aneinander. Es läuft immer nur **ein Worker zur Zeit**, weitere warten. Rufe `orchestra` genau so auf, ohne
+   Starte **jeden Task als eigenen Hintergrundbefehl** (Bash `run_in_background`), dann bekommst du nach jedem eine
+   Meldung, ohne Polling. Weitere warten von selbst auf einen freien Platz. Baut ein Task auf einem anderen auf, gib
+   `--after <task>` an. Entsteht ein Bericht, nenne die Datei mit `--output <datei>`. Abbrechen: `orchestra cancel <task>`.
+   Wie viel du selbst erledigst, während Worker laufen, sagt `orchestra mode`: rufe es zu Beginn einmal auf.
+   Rufe `orchestra` genau so auf, ohne
    Umgebungs-Tricks. Scheint etwas zu fehlen, führe `orchestra doctor` aus und melde dem Menschen das Ergebnis.
-4. **Ergebnis:** `ORCHESTRA_BLOCKED`: Entscheidung treffen oder Task teilen. `ORCHESTRA_FAILED`: Ursache am Ende von
+4. **Ergebnis:** `ORCHESTRA_BLOCKED`: Entscheidung treffen oder den Rest kleiner teilen, nie denselben Auftrag neu starten. `ORCHESTRA_FAILED`: Ursache am Ende von
    `.orchestra/<task>/log.txt` klären, dann neu starten. Wartet ein Worker in Herdr auf eine Eingabe, prüfe mit
    `herdr pane read`, was er braucht. Gib nichts blind frei.
 5. **Review (Pflicht):** Lies den Kurzbericht (besonders `Warnungen`) und prüfe den Diff an den entscheidenden Stellen gegen die Vorgaben. Grüne Tests beweisen nur, was sie prüfen.

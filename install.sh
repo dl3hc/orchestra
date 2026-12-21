@@ -109,21 +109,15 @@ EOF
 cat "$CONF/orchestra.env"
 
 say "Konfiguration verlinken"
-# OpenCode-Konfiguration: Kopie der Vorlage mit festen Adressen (kein Symlink, keine Umgebungsvariablen)
-oc="$HOME/.config/opencode/opencode.jsonc"; mkdir -p "$(dirname "$oc")"
-sed -e "s#__OLLAMA_URL__#$OLLAMA#g" -e "s#__MEMORY_URL__#$MEMORY#g" -e "s#__SEARXNG_URL__#$SEARX_URL#g" \
-    "$REPO/config/opencode/opencode.jsonc" > "$oc.new"
-if [ -z "$SEARX_URL" ]; then   # ohne Websuche: searxng-Server weglassen, Komma beim memory-Eintrag entfernen
-  sed -i.tmp -e '/"searxng": {/d' -e 's#\("memory": *{[^}]*}\),#\1#' "$oc.new" && rm -f "$oc.new.tmp"
-fi
-# eine bestehende, abweichende Datei (kein Symlink) vorher sichern
-[ -f "$oc" ] && [ ! -L "$oc" ] && ! cmp -s "$oc" "$oc.new" && cp "$oc" "$oc.bak-$(date +%Y%m%d%H%M%S)"
-rm -f "$oc" && mv "$oc.new" "$oc"
-echo "  $oc (Kopie, Adressen fest eingetragen)"
+# OpenCode-Konfiguration: aus Vorlage und Einstellungen erzeugt (kein Symlink, feste Adressen); sichert eine abweichende
+# Datei vorher. Alte Werte aus der laufenden Sitzung sollen die gerade geschriebenen Einstellungen nicht übersteuern.
+env -u ORCHESTRA_OLLAMA_URL -u ORCHESTRA_MEMORY_URL -u SEARXNG_URL python3 "$REPO/tools/konfig.py" apply \
+  || warn "OpenCode-Konfiguration nicht erzeugt: orchestra config check"
 link "$REPO/config/opencode/agents"         "$HOME/.config/opencode/agents"
 link "$REPO/config/opencode/AGENTS.md"      "$HOME/.config/opencode/AGENTS.md"
 link "$REPO/config/herdr/config.toml"       "$HOME/.config/herdr/config.toml"
 link "$REPO/config/claude/skills/orchestra" "$HOME/.claude/skills/orchestra"
+link "$REPO/config/claude/skills/self-improvement" "$HOME/.claude/skills/self-improvement"
 link "$REPO/bin/orchestra"                  "$HOME/.local/bin/orchestra"
 
 say "Integrationen"
