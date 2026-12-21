@@ -17,6 +17,11 @@ erledigen die Ausführung: Code, Recherche, einfachere Aufgaben.
 | `researcher` | Web-/Doku-Recherche mit Quellen (schreibt `.orchestra/<task>/result.md`) |
 | `worker` | einfache Aufgaben: Analyse, Doku, Skripte, Auswertungen |
 
+**Im Zweifel an den Worker:** Der lokale Server nützt nichts, wenn er leerläuft, dein Kontext ist knapp. Webrecherche und
+Webseiten gehen immer an `researcher`, auch bei einer einzelnen Frage, das Auswerten von Logs, langen Dokumenten und fremdem
+Code an `worker`. Selbst erledigst du nur, was du ohne Recherche beantworten kannst, und Kleines, das in ein bis zwei
+Aufrufen mit zusammen höchstens etwa 100 Zeilen Ausgabe sicher fertig ist. Reicht das nicht, vergib, was noch offen ist.
+
 Was ein Worker an Bewertung oder Entscheidung liefert, ist nur ein **Vorschlag**, bis du ihn geprüft und freigegeben hast.
 
 ## Ablauf
