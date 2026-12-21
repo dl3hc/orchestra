@@ -38,6 +38,12 @@ else
   if [ -d "$REPO/.git" ]; then git -C "$REPO" pull --ff-only; else git clone "$REPO_URL" "$REPO"; fi
 fi
 export PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"
+# WSL hängt den Windows-PATH an. Ein dort gefundenes opencode/claude/npx ist das Windows-Programm und liest
+# die Konfiguration unter C:\Users\… statt der hier angelegten ("Agent not found: worker"). Deshalb für die
+# Installation nur Linux-Programme gelten lassen.
+if [ -n "${WSL_DISTRO_NAME:-}" ] || grep -qi microsoft /proc/version 2>/dev/null; then
+  PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -Ev "^${ORCHESTRA_WIN_ROOT:-/mnt}/[a-zA-Z](/|\$)" | paste -sd: -)"
+fi
 
 say "Programme"
 command -v claude   >/dev/null || { echo "Claude Code installieren …"; curl -fsSL https://claude.ai/install.sh | bash; }
