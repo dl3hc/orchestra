@@ -177,8 +177,18 @@ case "$cmd" in
     ok() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
     no() { printf '  \033[31m✗\033[0m %s\n' "$*"; }
     echo "Einstellungen: $ENV_FILE $([ -f "$ENV_FILE" ] || echo '(fehlt — Defaults aktiv)')"
+    # WSL: Programme von Windows-Laufwerken (/mnt/c/…) nutzen die Windows-Konfiguration, nicht unsere.
+    # ORCHESTRA_WIN_ROOT: nur nötig, wenn [automount] root in /etc/wsl.conf geändert ist.
+    is_windows_program() {
+      { [ -n "${WSL_DISTRO_NAME:-}" ] || grep -qi microsoft /proc/version 2>/dev/null; } \
+        && [[ "$(command -v "$1")" =~ ^"${ORCHESTRA_WIN_ROOT:-/mnt}"/[a-zA-Z]/ ]]
+    }
     for t in claude opencode herdr npx; do
-      command -v "$t" >/dev/null && ok "$t $("$t" --version 2>/dev/null | head -1)" || no "$t nicht gefunden"
+      if ! command -v "$t" >/dev/null; then no "$t nicht gefunden"
+      elif is_windows_program "$t"; then
+        hint="install.sh erneut ausführen"; [ "$t" = npx ] && hint="Node.js >= 22 in WSL installieren"
+        no "$t ist das Windows-Programm ($(command -v "$t")), in WSL fehlt die Linux-Version — $hint"
+      else ok "$t $("$t" --version 2>/dev/null | head -1)"; fi
     done
     curl -fsS -m 5 "$ORCHESTRA_OLLAMA_URL/api/version" >/dev/null && ok "Ollama $ORCHESTRA_OLLAMA_URL" || no "Ollama $ORCHESTRA_OLLAMA_URL nicht erreichbar"
     curl -fsS -m 5 "$ORCHESTRA_OLLAMA_URL/api/tags" 2>/dev/null | grep -q '"qwen4_64k:latest"' \
@@ -198,7 +208,7 @@ case "$cmd" in
     # antwortet der schon laufende OpenCode-Hintergrunddienst, und genau diese Fehler blieben unentdeckt.
     # Kein --auto (keine Änderungen am System). macOS hat kein timeout-Kommando: Timeout und Abschalten
     # der ganzen Prozessgruppe macht deshalb python3 (subprocess, start_new_session=True).
-    if command -v opencode >/dev/null; then
+    if command -v opencode >/dev/null && ! is_windows_program opencode; then
       tmo="${ORCHESTRA_DOCTOR_TIMEOUT:-120}"   # Sekunden, überschreibbar per Umgebungsvariable
       echo "  – OpenCode-Kurzaufruf (kann bis zu ${tmo} s dauern)…"
       oc_line="$(python3 - "$tmo" <<'PY' 2>/dev/null || true

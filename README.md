@@ -71,6 +71,10 @@ curl -fsSL https://raw.githubusercontent.com/dl3hc/orchestra/main/install.sh | b
 ```
 Danach `orchestra doctor`. Claude Code braucht in WSL eine eigene Anmeldung.
 
+Unter Windows installierte Programme (`/mnt/c/…`, z. B. OpenCode per npm) zählen in WSL nicht: Sie lesen die
+Windows-Konfiguration und kennen die Worker-Rollen nicht (`Agent not found: "worker"`). Der Installer
+ignoriert sie und installiert die Linux-Versionen.
+
 **Dienste auf einem anderen Rechner:** Lauscht das Memory dort nur auf 127.0.0.1, hole es per SSH-Tunnel
 aus WSL heran und halte ihn offen (eigenes Fenster): `ssh -N -L 8000:127.0.0.1:8000 <benutzer>@<server>`.
 Und gib install.sh dafür `--memory http://127.0.0.1:8000/mcp/` mit. WSL hat ein eigenes `~/.ssh`: Der

@@ -190,3 +190,17 @@ def test_doctor_skips_call_without_opencode(env):
     r = run_doctor(env)
     assert r.returncode == 0
     assert "OpenCode-Kurzaufruf" not in r.stdout
+
+
+def test_doctor_reports_windows_opencode_in_wsl(env, tmp_path):
+    """WSL: opencode von einem Windows-Laufwerk → klare ✗-Zeile, kein Kurzaufruf."""
+    win_bin = tmp_path / "mnt" / "c" / "npm"
+    win_bin.mkdir(parents=True)
+    Path(env["HOME"], ".local", "bin", "opencode").rename(win_bin / "opencode")
+    env.update({"WSL_DISTRO_NAME": "Ubuntu", "ORCHESTRA_WIN_ROOT": str(tmp_path / "mnt"),
+                "PATH": f"/usr/bin:/bin:{win_bin}"})
+    r = run_doctor(env)
+    assert r.returncode == 0
+    assert any(tail_from_cross(line).startswith("✗ opencode ist das Windows-Programm")
+               for line in crosses(r.stdout))
+    assert "OpenCode-Kurzaufruf" not in r.stdout
