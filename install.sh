@@ -3,7 +3,7 @@
 #
 #   ./install.sh                                  # alles lokal: Ollama, Memory, SearXNG auf dieser Maschine
 #   ./install.sh --ollama http://localhost:11434 --memory http://localhost:8000/mcp/ --searxng http://localhost:8888
-#   ./install.sh --searxng local                  # SearXNG hier per Docker einrichten (Standard, wenn Docker da ist)
+#   ./install.sh --searxng local                  # SearXNG hier einrichten (Standard): per Docker, sonst als Benutzerdienst
 #   ./install.sh --searxng none                   # ohne Websuche (Researcher nutzt nur webfetch)
 #
 # Ergebnis: ~/.config/orchestra/orchestra.env (die EINZIGE maschinenspezifische Datei) + verlinkte Konfiguration.
@@ -65,8 +65,24 @@ if curl -fsS -m 5 "$OLLAMA/api/version" >/dev/null; then
 else warn "Ollama nicht erreichbar — später mit --ollama URL erneut ausführen."; fi
 
 say "SearXNG (Websuche)"
-if [ "$SEARX" = "auto" ]; then command -v docker >/dev/null && SEARX="local" || SEARX="none"; fi
+searx_docker=0; searx_native=0
+# Ein schon eingerichteter Benutzerdienst bleibt es, auch wenn später Docker dazukommt (gleicher Port).
+systemctl --user is-enabled -q orchestra-searxng 2>/dev/null && searx_native=1
+if [ "$searx_native" = 0 ]; then
+  if docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1; then searx_docker=1
+  elif systemctl --user show-environment >/dev/null 2>&1; then searx_native=1; fi
+fi
 case "$SEARX" in
+  auto) [ "$searx_docker$searx_native" = 00 ] && SEARX="none" || SEARX="local" ;;
+  # Adresse dieser Maschine, aber dort läuft nichts: hier einrichten
+  http://127.0.0.1:8888|http://127.0.0.1:8888/|http://localhost:8888|http://localhost:8888/)
+    curl -fsS -m 5 "${SEARX%/}/healthz" >/dev/null 2>&1 || SEARX="local" ;;
+esac
+[ "$SEARX" = local ] && [ "$searx_native" = 1 ] && SEARX="native"
+case "$SEARX" in
+  native)
+    SEARX_URL="http://127.0.0.1:8888"
+    bash "$REPO/services/searxng/install-native.sh" </dev/null || warn "SearXNG konnte nicht eingerichtet werden" ;;
   local)
     mkdir -p "$CONF/searxng"
     cp "$REPO/services/searxng/compose.yml" "$CONF/searxng/compose.yml"
@@ -75,7 +91,7 @@ case "$SEARX" in
         "$REPO/services/searxng/settings.yml" > "$CONF/searxng/settings.yml"
     fi
     docker compose -f "$CONF/searxng/compose.yml" up -d && SEARX_URL="http://127.0.0.1:8888" \
-      || { warn "SearXNG-Start fehlgeschlagen (Docker-Rechte? Benutzer in Gruppe 'docker'?)"; SEARX_URL="http://127.0.0.1:8888"; } ;;
+      || { warn "SearXNG-Start fehlgeschlagen (Docker installiert und gestartet? Benutzer in Gruppe 'docker'?)"; SEARX_URL="http://127.0.0.1:8888"; } ;;
   none) SEARX_URL="" ; echo "  ohne Websuche" ;;
   *)    SEARX_URL="$SEARX" ;;
 esac
