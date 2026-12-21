@@ -33,7 +33,7 @@ curl -fsSL https://raw.githubusercontent.com/dl3hc/orchestra/main/install.sh | b
 Der Installer ist idempotent, du kannst ihn also jederzeit erneut ausführen. Er
 - installiert, falls nötig, Claude Code, OpenCode und Herdr,
 - legt in Ollama `qwen4_64k` an,
-- startet SearXNG per Docker (wenn Docker vorhanden ist),
+- richtet SearXNG lokal ein: per Docker, ohne nutzbares Docker als systemd-Benutzerdienst (ohne root),
 - verlinkt die Konfiguration; bestehende Dateien sichert er vorher als `*.bak-<datum>`,
 - und prüft am Ende alles mit `orchestra doctor`.
 
@@ -61,13 +61,14 @@ Ubuntu starten: Startmenü „Ubuntu“ oder `wsl -d Ubuntu` in PowerShell / Win
 Start legst du den Linux-Benutzer und das Passwort an. `wsl -d Ubuntu --cd ~` startet im Linux-Home.
 
 **Voraussetzungen in Ubuntu:** `git`, `curl`, `python3` und Node.js >= 22 (die Version aus den
-Ubuntu-Paketen ist oft zu alt). Für die lokale Websuche Docker, z. B. Docker Desktop mit WSL-Integration.
+Ubuntu-Paketen ist oft zu alt). Docker ist nicht nötig: Ohne Docker läuft
+die Websuche als systemd-Benutzerdienst (systemd ist in aktuellem Ubuntu unter WSL2 an).
 
 **Installieren:** wie unter Linux. Ollama und Memory auf einem anderen Rechner? Nur die Adressen angeben:
 ```bash
 curl -fsSL https://raw.githubusercontent.com/dl3hc/orchestra/main/install.sh | bash -s -- \
   --ollama http://<server>:11434 --memory http://<server>:8000/mcp/ --searxng local
-# ohne Docker: --searxng none
+# ohne Websuche: --searxng none
 ```
 Danach `orchestra doctor`. Claude Code braucht in WSL eine eigene Anmeldung.
 
@@ -115,7 +116,7 @@ Nützlich in Herdr: `ctrl+b alt+s` zeigt den Status aller Tasks, `ctrl+b alt+o` 
 | Abkoppeln, alles läuft weiter (auch laufende Worker) | `ctrl+b q`, Terminal schließen geht auch |
 | Wieder verbinden | `orchestra` |
 | Komplett beenden (alle Panes, Claude, Worker) | `orchestra stop` |
-| Websuche (SearXNG) anhalten | `docker compose -f ~/.config/orchestra/searxng/compose.yml down` |
+| Websuche (SearXNG) anhalten | Docker: `docker compose -f ~/.config/orchestra/searxng/compose.yml down`; Benutzerdienst: `systemctl --user disable --now orchestra-searxng` |
 
 Angefangene Worker-Tasks gehen beim Beenden nicht verloren: Ihr Stand steht in `.orchestra/<task>/handoff.md`,
 ein Neustart desselben Tasks setzt dort fort.

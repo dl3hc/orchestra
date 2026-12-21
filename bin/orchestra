@@ -48,7 +48,7 @@ case "$cmd" in
   stop)
     command -v herdr >/dev/null || die "herdr nicht installiert"
     herdr session stop "$SESSION"
-    echo "Session $SESSION beendet. Neu starten: orchestra   (die SearXNG-Websuche läuft weiter, sie ist ein Docker-Dienst)"
+    echo "Session $SESSION beendet. Neu starten: orchestra   (die SearXNG-Websuche läuft als eigener Dienst weiter)"
     ;;
 
   master)
@@ -197,7 +197,7 @@ case "$cmd" in
     [[ "$code" =~ ^(200|307|400|405|406)$ ]] && ok "Memory-MCP $ORCHESTRA_MEMORY_URL" || no "Memory-MCP $ORCHESTRA_MEMORY_URL nicht erreichbar (HTTP $code)"
     if [ -z "$SEARXNG_URL" ]; then echo "  – Websuche aus (SEARXNG_URL leer) — Researcher nutzt nur webfetch"
     else curl -fsS -m 8 "$SEARXNG_URL/search?q=test&format=json" >/dev/null 2>&1 \
-      && ok "SearXNG $SEARXNG_URL (JSON-API)" || no "SearXNG $SEARXNG_URL nicht erreichbar — Researcher hat dann nur webfetch"; fi
+      && ok "SearXNG $SEARXNG_URL (JSON-API)" || no "SearXNG $SEARXNG_URL nicht erreichbar — Researcher hat dann nur webfetch (einrichten: install.sh --searxng local)"; fi
     [ -e "$HOME/.claude/skills/orchestra/SKILL.md" ] && ok "Claude-Skill /orchestra" || no "Claude-Skill /orchestra fehlt"
     [ -e "$HOME/.config/opencode/agents/coder.md" ] && ok "OpenCode-Rollen" || no "OpenCode-Rollen fehlen"
     oc="$HOME/.config/opencode/opencode.jsonc"
