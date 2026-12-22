@@ -468,7 +468,9 @@ def check_a(dir_: Path) -> tuple[bool, str]:
     with tempfile.TemporaryDirectory(prefix="bench-check-a-") as tmp:
         test_file = Path(tmp) / "test_check_a.py"
         test_file.write_text(EMBEDDED_TEST_A, encoding="utf-8")
-        env = dict(os.environ, PYTHONPATH=str(dir_.resolve()))   # cwd ist der Temp-Ordner
+        # Projekt vorn in PYTHONPATH, einen vorhandenen Pfad (z. B. für pytest) behalten
+        pp = os.pathsep.join(filter(None, [str(dir_.resolve()), os.environ.get("PYTHONPATH")]))
+        env = dict(os.environ, PYTHONPATH=pp)   # cwd ist der Temp-Ordner
         r = subprocess.run([sys.executable, "-m", "pytest", "-q", str(test_file)],
                            cwd=tmp, env=env, capture_output=True, text=True, timeout=300)
     if r.returncode == 0:
