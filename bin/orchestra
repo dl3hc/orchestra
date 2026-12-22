@@ -9,13 +9,23 @@
 #   orchestra worker <rolle> <task> <auftrag|@datei> [--cwd DIR]
 #                                   lokalen Worker (OpenCode) starten: rolle = coder | worker | researcher
 #   orchestra run <rolle> <task> <auftrag|@datei> [--check "<befehl>"] [--retries N] [--timeout S]
+#                                   [--after <task>[,<task>]]
 #                                   Worker starten, warten, optional Abnahme-Befehl (bei Fehlschlag
 #                                   automatischer Neustart mit Rückmeldung im Auftrag), genau einen
-#                                   Kurzbericht ausgeben. Exit: 0 DONE, 1 FAILED, 2 BLOCKED,
-#                                   3 Abnahme gescheitert, 4 Timeout
+#                                   Kurzbericht ausgeben. --after wartet auf die Vorgänger-Tasks
+#                                   desselben Projekts (startet nur, wenn alle DONE sind).
+#                                   Exit: 0 DONE, 1 FAILED, 2 BLOCKED, 3 Abnahme gescheitert,
+#                                   4 Timeout, 5 abgebrochen, 6 übersprungen (--after: Vorgänger nicht DONE)
 #   orchestra wait <task> [timeout_s]   warten, bis der Worker fertig, blockiert oder abgestürzt ist
 #   orchestra watch <task>          Ausgabe eines Workers live mitlesen (auch ohne Herdr-Pane)
-#   orchestra status                alle Tasks mit Status aus .orchestra/*/handoff.md
+#   orchestra status                je Task ein Satz: wartet, läuft (seit wann) oder Ergebnis
+#   orchestra init [--yes] [--profil klein|mittel|groß]  Einstellungen mit wenigen Fragen anlegen
+#   orchestra config [show|check|apply]  Einstellungen mit Herkunft zeigen, prüfen, in die OpenCode-Konfiguration übernehmen
+#   orchestra mode [sparsam|ausgewogen|schnell]  Betriebsart des Masters für dieses Projekt zeigen oder ändern
+#   orchestra stats [--session ID] [--task NAME] [--json]  Läufe und Kennzahlen aus dem Laufprotokoll
+#   orchestra improve [--session ID] [--nur-messen]  Session mit den Zielen in self-improvement.md abgleichen und
+#                                   höchstens drei Verbesserungen vorschlagen lassen; ändert selbst nichts
+#   orchestra cancel <task>         Worker und Aufsicht beenden, auch wartende; kein Neustart, keine Abnahme
 #   orchestra opencode [args]       OpenCode interaktiv starten (mit den Adressen dieser Maschine)
 #   orchestra doctor                prüfen, ob alles erreichbar und eingerichtet ist — inkl. echtem OpenCode-Kurzaufruf
 #
@@ -26,21 +36,30 @@
 set -euo pipefail
 
 ENV_FILE="${ORCHESTRA_ENV:-$HOME/.config/orchestra/orchestra.env}"
+# Einstellungen löst tools/konfig.py auf (Standard, orchestra.env, config.toml, Projekt, Umgebung). Die Werte aus
+# orchestra.env, die auch in config.toml stehen können, hier nicht exportieren: Herdr und der Master leben lange,
+# und ihre Kinder sähen sonst alte Werte als Umgebungsvariable, die alles andere übersteuern.
+KONFIG_NAMEN="ORCHESTRA_MAX_WORKERS ORCHESTRA_MAX_COMPACTIONS ORCHESTRA_OLLAMA_URL ORCHESTRA_MEMORY_URL SEARXNG_URL"
+umgebung=()
+for v in $KONFIG_NAMEN; do [ -z "${!v+x}" ] || umgebung+=("$v=${!v}"); done
 # shellcheck disable=SC1090
 [ -f "$ENV_FILE" ] && { set -a; . "$ENV_FILE"; set +a; }
-: "${ORCHESTRA_OLLAMA_URL:=http://127.0.0.1:11434}"
-: "${ORCHESTRA_MEMORY_URL:=http://127.0.0.1:8000/mcp/}"
-: "${SEARXNG_URL=http://127.0.0.1:8888}"   # leer = Websuche bewusst aus
-export ORCHESTRA_OLLAMA_URL ORCHESTRA_MEMORY_URL SEARXNG_URL
+# shellcheck disable=SC2086
+unset $KONFIG_NAMEN
+[ "${#umgebung[@]}" -eq 0 ] || export "${umgebung[@]}"
 # Installationsorte von OpenCode/Claude/Herdr selbst in den PATH nehmen: so findet jeder Aufruf
 # (auch in neuen Herdr-Panes) die Werkzeuge, egal ob ~/.bashrc sie kennt.
 export PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"
 SESSION="${ORCHESTRA_SESSION:-orchestra}"
 die() { echo "orchestra: $*" >&2; exit 1; }
+repo="$(python3 -c 'import os,sys; print(os.path.dirname(os.path.dirname(os.path.realpath(sys.argv[1]))))' "$0")"
+konfig() { python3 "$repo/tools/konfig.py" "$@"; }
 
 cmd="${1:-start}"; shift || true
 case "$cmd" in
   start)
+    herdr_modus="$(konfig get ui.herdr)" || die "Konfiguration fehlerhaft (orchestra config check)"
+    [ "$herdr_modus" != none ] || exec "$0" master "$@"
     command -v herdr >/dev/null || die "herdr nicht installiert (siehe README)"
     exec herdr --session "$SESSION"
     ;;
@@ -53,7 +72,6 @@ case "$cmd" in
 
   master)
     command -v claude >/dev/null || die "claude nicht installiert (siehe README)"
-    repo="$(python3 -c 'import os,sys; print(os.path.dirname(os.path.dirname(os.path.realpath(sys.argv[1]))))' "$0")"
     if [ "${1:-}" != --full ]; then exec python3 "$repo/tools/run_master.py" "$@"; fi
     # --full: Claude Code mit allem (Nutzereinstellungen, Regeln, Skills, Subagents, alle MCP-Server)
     shift
@@ -68,11 +86,14 @@ case "$cmd" in
     cwd="$PWD"
     [ "${1:-}" = "--cwd" ] && cwd="$2"
     [[ "$task" =~ ^[a-z0-9][a-z0-9_-]{0,40}$ ]] || die "task-Name: nur a-z 0-9 _ - (max 41 Zeichen)"
+    konfig get workers.model >/dev/null || die "Konfiguration fehlerhaft (orchestra config check)"
     dir="$cwd/.orchestra/$task"; mkdir -p "$dir"
     if [[ "$brief" == @* ]]; then cp "${brief#@}" "$dir/task.md"; else printf '%s\n' "$brief" > "$dir/task.md"; fi
     self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"   # lädt orchestra.env auch im Herdr-Pane
     run="'$self' _run $role $task"
-    rm -f "$dir/log.txt" "$dir/pid"   # alten Lauf verwerfen, sonst sieht wait beim Neustart die alte Abschlussmeldung
+    [ ! -s "$dir/log.txt" ] || mv -f "$dir/log.txt" "$dir/log-vorher.txt"   # Beleg, falls der vorige Lauf gescheitert ist
+    rm -f "$dir/log.txt" "$dir/pid" "$dir/lauf.json" "$dir/gestartet"   # alten Lauf verwerfen, sonst sieht wait beim Neustart die alte Abschlussmeldung
+    python3 "$repo/tools/laufprotokoll.py" lauf-info "$dir" 2>/dev/null || true   # nur fürs Protokoll
     if [ "${HERDR_ENV:-}" = 1 ]; then
       pane=$(herdr pane split --current --direction right --no-focus --cwd "$cwd" \
              | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["pane"]["pane_id"])') \
@@ -94,7 +115,6 @@ case "$cmd" in
     # aufgelösten Symlink von $0 bestimmen (~/.local/bin/orchestra → Repo; readlink -f gibt es
     # auf altem macOS nicht, daher os.path.realpath).
     [ $# -ge 2 ] || die "usage: orchestra _run <rolle> <task>"
-    repo="$(python3 -c 'import os,sys; print(os.path.dirname(os.path.dirname(os.path.realpath(sys.argv[1]))))' "$0")"
     exec python3 "$repo/tools/run_worker.py" "$1" "$2"
     ;;
 
@@ -102,13 +122,12 @@ case "$cmd" in
     # orchestrierter Einzel-Lauf: Worker starten (wie worker, auch mit Herdr-Pane), warten
     # (wie wait), optional Abnahme-Befehl mit Neustarts, genau ein Kurzbericht auf stdout.
     # Die komplette Logik ab „warten“ sitzt in tools/run_report.py.
-    [ $# -ge 3 ] || die "usage: orchestra run <coder|worker|researcher> <task> <auftrag|@datei> [--check \"<befehl>\"] [--retries N] [--timeout S]"
+    [ $# -ge 3 ] || die "usage: orchestra run <coder|worker|researcher> <task> <auftrag|@datei> [--check \"<befehl>\"] [--output <datei>] [--retries N] [--timeout S] [--after <task>[,<task>]]"
     role="$1"; task="$2"; brief="$3"; shift 3
     [[ "$task" =~ ^[a-z0-9][a-z0-9_-]{0,40}$ ]] || die "task-Name: nur a-z 0-9 _ - (max 41 Zeichen)"
     cwd="$PWD"
     dir="$cwd/.orchestra/$task"; mkdir -p "$dir"
     if [[ "$brief" == @* ]]; then cp "${brief#@}" "$dir/brief.md"; else printf '%s\n' "$brief" > "$dir/brief.md"; fi
-    repo="$(python3 -c 'import os,sys; print(os.path.dirname(os.path.dirname(os.path.realpath(sys.argv[1]))))' "$0")"
     exec python3 "$repo/tools/run_report.py" "$role" "$task" "$dir/brief.md" "$@" --orchestra "$0"
     ;;
 
@@ -158,15 +177,28 @@ case "$cmd" in
     exec tail -n 40 -f "$log"
     ;;
 
-  status)
-    for f in "$PWD"/.orchestra/*/handoff.md; do
-      [ -f "$f" ] || { echo "(keine Tasks in $PWD/.orchestra)"; break; }
-      task="$(basename "$(dirname "$f")")"
-      state="$(head -1 "$f" | sed 's/^# [^—]*— //')"
-      pid="$(cat "$PWD/.orchestra/$task/pid" 2>/dev/null || true)"
-      if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then state="$state (läuft)"; fi
-      printf '%-28s %s\n' "$task" "$state"
-    done
+  status|cancel)
+    exec python3 "$repo/tools/ablauf.py" "$cmd" "$@"
+    ;;
+
+  init)
+    exec python3 "$repo/tools/einrichten.py" "$@"
+    ;;
+
+  config)
+    exec python3 "$repo/tools/konfig.py" "$@"
+    ;;
+
+  mode)
+    exec python3 "$repo/tools/modus.py" "$@"
+    ;;
+
+  improve)
+    PATH="$repo/bin:$PATH" exec python3 "$repo/tools/verbessern.py" "$@"
+    ;;
+
+  stats)
+    exec python3 "$repo/tools/laufprotokoll.py" stats "$@"
     ;;
 
   opencode)
@@ -183,21 +215,27 @@ case "$cmd" in
       { [ -n "${WSL_DISTRO_NAME:-}" ] || grep -qi microsoft /proc/version 2>/dev/null; } \
         && [[ "$(command -v "$1")" =~ ^"${ORCHESTRA_WIN_ROOT:-/mnt}"/[a-zA-Z]/ ]]
     }
+    OLLAMA_URL="$(konfig get services.ollama 2>/dev/null || true)"; MEMORY_URL="$(konfig get services.memory 2>/dev/null || true)"
+    SEARCH_URL="$(konfig get services.search 2>/dev/null || true)"; HERDR="$(konfig get ui.herdr 2>/dev/null || true)"
     for t in claude opencode herdr npx; do
+      if [ "$t" = herdr ] && [ "$HERDR" = none ]; then echo "  – Herdr aus (ui.herdr)"; continue; fi
       if ! command -v "$t" >/dev/null; then no "$t nicht gefunden"
       elif is_windows_program "$t"; then
         hint="install.sh erneut ausführen"; [ "$t" = npx ] && hint="Node.js >= 22 in WSL installieren"
         no "$t ist das Windows-Programm ($(command -v "$t")), in WSL fehlt die Linux-Version — $hint"
       else ok "$t $("$t" --version 2>/dev/null | head -1)"; fi
     done
-    curl -fsS -m 5 "$ORCHESTRA_OLLAMA_URL/api/version" >/dev/null && ok "Ollama $ORCHESTRA_OLLAMA_URL" || no "Ollama $ORCHESTRA_OLLAMA_URL nicht erreichbar"
-    curl -fsS -m 5 "$ORCHESTRA_OLLAMA_URL/api/tags" 2>/dev/null | grep -q '"qwen4_64k:latest"' \
-      && ok "Modell qwen4_64k vorhanden" || no "Modell qwen4_64k fehlt (install.sh legt es an)"
-    code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$ORCHESTRA_MEMORY_URL" || true)   # || true: sonst beendet set -e das Skript beim nicht erreichbaren Server
-    [[ "$code" =~ ^(200|307|400|405|406)$ ]] && ok "Memory-MCP $ORCHESTRA_MEMORY_URL" || no "Memory-MCP $ORCHESTRA_MEMORY_URL nicht erreichbar (HTTP $code)"
-    if [ -z "$SEARXNG_URL" ]; then echo "  – Websuche aus (SEARXNG_URL leer) — Researcher nutzt nur webfetch"
-    else curl -fsS -m 8 "$SEARXNG_URL/search?q=test&format=json" >/dev/null 2>&1 \
-      && ok "SearXNG $SEARXNG_URL (JSON-API)" || no "SearXNG $SEARXNG_URL nicht erreichbar — Researcher hat dann nur webfetch (einrichten: install.sh --searxng local)"; fi
+    curl -fsS -m 5 "$OLLAMA_URL/api/version" >/dev/null && ok "Ollama $OLLAMA_URL" || no "Ollama $OLLAMA_URL nicht erreichbar"
+    if meldungen="$(konfig check 2>&1)"; then ok "Konfiguration (Modelle, Kontext, Werte)"; else no "Konfiguration fehlerhaft:"; fi
+    [ -z "$meldungen" ] || printf '      %s\n' "$meldungen"
+    if [ "$MEMORY_URL" = none ]; then echo "  – Memory aus (services.memory)"
+    else
+      code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$MEMORY_URL" || true)   # || true: sonst beendet set -e das Skript beim nicht erreichbaren Server
+      [[ "$code" =~ ^(200|307|400|405|406)$ ]] && ok "Memory-MCP $MEMORY_URL" || no "Memory-MCP $MEMORY_URL nicht erreichbar (HTTP $code)"
+    fi
+    if [ "$SEARCH_URL" = none ]; then echo "  – Websuche aus (services.search) — Researcher nutzt nur webfetch"
+    else curl -fsS -m 8 "$SEARCH_URL/search?q=test&format=json" >/dev/null 2>&1 \
+      && ok "SearXNG $SEARCH_URL (JSON-API)" || no "SearXNG $SEARCH_URL nicht erreichbar — Researcher hat dann nur webfetch (einrichten: install.sh --searxng local)"; fi
     [ -e "$HOME/.claude/skills/orchestra/SKILL.md" ] && ok "Claude-Skill /orchestra" || no "Claude-Skill /orchestra fehlt"
     [ -e "$HOME/.config/opencode/agents/coder.md" ] && ok "OpenCode-Rollen" || no "OpenCode-Rollen fehlen"
     oc="$HOME/.config/opencode/opencode.jsonc"
@@ -284,6 +322,8 @@ PY
       esac
     fi
     ;;
+
+  --help|-h) awk 'NR>1 && /^#/ {print; next} NR>1 {exit}' "$0" ;;
 
   *) awk 'NR>1 && /^#/ {print; next} NR>1 {exit}' "$0"; exit 1 ;;
 esac

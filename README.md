@@ -22,7 +22,18 @@ eigenen Panes. Alles ist sichtbar, jederzeit übernehmbar und übersteht SSH-Abb
 | `researcher` | OpenCode + qwen4_64k | Online-Recherche mit Quellenangaben |
 | `worker` | OpenCode + qwen4_64k | einfachere Aufgaben (Analyse, Doku, Skripte) |
 
-## Installieren (Linux/macOS; Windows: in WSL)
+## Schnellstart
+```bash
+curl -fsSL https://raw.githubusercontent.com/dl3hc/orchestra/main/install.sh | bash   # installieren; prüft am Ende mit orchestra doctor
+orchestra init            # Einstellungen mit wenigen Fragen anlegen (~/.config/orchestra/config.toml)
+orchestra config check    # Konfiguration prüfen
+orchestra config apply    # in die OpenCode-Konfiguration übernehmen
+orchestra                 # im Projekt: Herdr-Session öffnen
+```
+
+## Installieren (Linux; Windows: in WSL2)
+Unterstützt sind Linux und Windows mit WSL2. **macOS ist nicht getestet:** `orchestra cancel` braucht /proc,
+das gibt es dort nicht. Wir versprechen macOS deshalb nicht.
 ```bash
 curl -fsSL https://raw.githubusercontent.com/dl3hc/orchestra/main/install.sh | bash   # klont nach ~/.local/share/orchestra
 # Ollama/Memory auf einem anderen Rechner? Nur die Adressen angeben:
@@ -121,25 +132,28 @@ Nützlich in Herdr: `ctrl+b alt+s` zeigt den Status aller Tasks, `ctrl+b alt+o` 
 Angefangene Worker-Tasks gehen beim Beenden nicht verloren: Ihr Stand steht in `.orchestra/<task>/handoff.md`,
 ein Neustart desselben Tasks setzt dort fort.
 
-Worker auch von Hand starten (das macht Claude sonst automatisch):
+Jeder Auftrag läuft als eigener Hintergrundbefehl mit eigenem Ordner `.orchestra/<task>/` (Log, pid, Lauf-Status).
+Manuell starten, das macht Claude sonst automatisch:
 ```bash
 orchestra run coder t1-login "Implementiere …" --check "pytest -q"   # starten, warten, prüfen, Kurzbericht
 orchestra worker coder t1-login "Implementiere …"                    # nur starten
 orchestra wait t1-login
 orchestra watch t1-login     # Ausgabe live mitlesen
-orchestra status
+orchestra status             # je Task ein Satz: wartet, läuft oder Ergebnis
+orchestra cancel t1-login    # Worker und Aufsicht beenden, auch wartende; kein Neustart
+orchestra stats              # Läufe und Kennzahlen aus dem Laufprotokoll; --task <name> filtert einen Task
 ```
 
 `orchestra run` führt nach dem Worker den Befehl aus `--check` aus. Schlägt er fehl, bekommt der Worker die Ausgabe und
-bessert nach (höchstens `--retries`, Standard 2), ohne dass Claude etwas lesen muss. Der Kurzbericht (höchstens
+bessert nach (höchstens `--retries`, Standard 2), ohne dass Claude etwas lesen muss. `--output <datei>` legt fest, wohin
+der Worker sein Ergebnis schreibt; fehlt sie am Ende, bessert er nach wie bei `--check`. `--after <task>[,<task>]` startet erst,
+wenn alle genannten Vorgänger-Tasks desselben Projekts DONE sind, sonst nicht (Exit 6). Der Kurzbericht (höchstens
 6.000 Zeichen) nennt Ergebnis, Warnungen (gelöschte Dateien, entfernte oder übersprungene Tests), geänderte Dateien und
-Handoff. Exit-Codes: 0 fertig, 1 abgestürzt, 2 blockiert, 3 Abnahme gescheitert, 4 Zeit abgelaufen.
+Handoff. Exit-Codes von `run`: 0 fertig (DONE), 1 abgestürzt (FAILED), 2 blockiert (BLOCKED), 3 Abnahme gescheitert,
+4 Zeit abgelaufen (Timeout), 5 abgebrochen (cancel), 6 übersprungen (--after: Vorgänger nicht DONE).
 
-Einstellbar in `~/.config/orchestra/orchestra.env`:
-| Variable | Standard | Wirkung |
-|---|---|---|
-| `ORCHESTRA_MAX_WORKERS` | 1 | so viele Worker laufen auf dieser Maschine gleichzeitig, weitere warten |
-| `ORCHESTRA_MAX_COMPACTIONS` | 5 | nach mehr Komprimierungen hält der Worker mit `ORCHESTRA_BLOCKED` an: Der Auftrag ist zu groß |
+Einstellungen ansehen: `orchestra config show` zeigt jeden Wert mit seiner Quelle, `orchestra config check` meldet
+Fehler. Woher die Werte kommen, steht im Abschnitt „Konfiguration“.
 
 ## Memory (Neo4j über MCP)
 Das Memory gilt **global für alle Projekte**, kein Projektordner braucht eigene Regeln oder Docs dafür:
@@ -167,63 +181,76 @@ Ein Projekt braucht nur dann eine eigene `CLAUDE.md`, wenn es **projektspezifisc
 | Modell einer Rolle, Rollenbeschreibung | `config/opencode/agents/<rolle>.md` (Zeile `model:`) |
 | Neue Rolle | neue Datei `config/opencode/agents/<name>.md` |
 | Worker-Prompts: Regeln für alle (Handoff, Grenzen) | `config/opencode/AGENTS.md` |
-| Adressen dieser Maschine, Worker-Grenzen | `~/.config/orchestra/orchestra.env` |
+| Adressen dieser Maschine, Betriebsart, Worker-Grenzen | `~/.config/orchestra/orchestra.env` (legt install.sh an) und `~/.config/orchestra/config.toml` (legt `orchestra init` an) |
 | Verbotene Befehle, Modell-Kontextlimit, MCP-Werkzeuge | `config/opencode/opencode.jsonc` (Vorlage, danach `install.sh`) |
 | Master-Prompt: Ablauf, Review-Pflicht, Freigaben | `config/claude/master.md` (Standard), `config/claude/skills/orchestra/SKILL.md` (`--full` und `/orchestra`) |
 | Memory-Regeln / Memory-Hooks | `config/claude/rules/memory/` / `config/claude/memory-hooks.json` |
 | Tastenkürzel, Benachrichtigungen | `config/herdr/config.toml` |
 | GitHub-PR-Review (PR-Agent mit Claude) | `config/github/` → ins Ziel-Repo kopieren |
 
-## Kontextlänge (gemessen am 2026-12-19 auf dem Ollama-Server, GPU ~24 GB)
-Gemessen mit neuem, nicht gecachtem Prompt; „erstes Token“ = Wartezeit, bis die Antwort beginnt.
+### config.toml: Beispiel
+`orchestra init` legt `~/.config/orchestra/config.toml` an (höchstens fünf Fragen, je eine mit Vorschlag;
+Enter übernimmt den Vorschlag). Ohne Terminal werden keine Fragen gestellt; `--yes` übernimmt alle Vorschläge.
+Profile setzen nur den Kontext: `--profil klein` (32768, nicht gemessen), `mittel` (65536, gemessen, Grafikkarte
+mit 24 GB), `groß` (131072, nicht gemessen). Die Datei braucht Python 3.11 (tomllib); ohne sie läuft alles Weitere.
 
-| Modell, num_ctx | Prompt 25k | Prompt 50k | Prompt 92k | im VRAM |
-|---|---|---|---|---|
-| qwen4 (56B), 128k | 68 tok/s, erstes Token 16 s | 64 tok/s, 19 s | **63 tok/s, 37 s** | 21/36 GB (Rest auf CPU) |
-| **qwen4, 64k** ← gewählt | ~108 tok/s | – | – | komplett |
-| qwen3-coder 30B, 64k | 54 tok/s, 14 s | 34 tok/s, 24 s | – | komplett |
-| qwen3-coder 30B, 128k | 53 tok/s | 31 tok/s | 19 tok/s, 50 s | 24,2/24,6 GB |
-| qwen3.8 27B, 128k | 30 tok/s, 28 s | 26 tok/s, 54 s | 21 tok/s, 115 s | komplett |
+```toml
+[master]
+mode = "ausgewogen"            # sparsam | ausgewogen | schnell
 
-**Entscheidung:** qwen4 mit 64k Kontext für alle Rollen. Es liegt damit ganz im VRAM und schreibt schneller als mit 128k.
-Reicht der Kontext nicht, fasst OpenCode zusammen und arbeitet weiter. Gemessen mit einem kontextlastigen Auftrag
-(30 Berichte, 90 Felder), je zwei Läufe ohne Zusammenfassung auf Vorrat:
+[workers]
+max_parallel = 1               # so viele Worker laufen gleichzeitig
+model = "ollama/qwen4_64k:latest"
+context = 65536
+max_compactions = 3            # Komprimierungsgrenze, siehe unten
+timeout_minutes = 60
 
-| Kontext | tok/s im Worker | Komprimierungen | richtige Felder |
-|---|---|---|---|
-| 128k | 87 / 81 | 0 / 1 | 90 / 90 |
-| **64k** | 126 / 125 | 4 / 2 | 90 / 90 |
-| 32k (1 Lauf, mit Vorrat) | – | 10 | 82 |
-| 16k (1 Lauf, mit Vorrat) | – | 7 | abgebrochen |
+[services]
+ollama = "http://127.0.0.1:11434"
+memory = "http://127.0.0.1:8000/mcp/"   # auch "none"
+search = "http://127.0.0.1:8888"         # auch "none"
+```
 
-Viele Komprimierungen kosten Genauigkeit, deshalb hält ein Worker nach mehr als 5 an. Die Zusammenfassung auf Vorrat ist
-aus (`"background": false`), weil der Worker dabei bis zu 59 s stillstand. Bei 64k `num_batch` **nicht** auf 2048 setzen:
-Das Modell passt dann nicht mehr in den VRAM, und das Schreiben fällt von 108 auf 55 tok/s.
-Neu messen: `tools/bench_ctx.py` (Tempo) und `tools/bench_suite.py` (ganze Aufträge).
+### Reihenfolge der Quellen
+Das Spätere gewinnt:
+1. Standardwerte (in `tools/konfig.py`)
+2. `~/.config/orchestra/orchestra.env` — maschinenspezifische Adressen, legt install.sh an. Gilt weiter;
+   wird nur als Text gelesen (KEY=WERT), nie ausgeführt und nie geändert.
+3. `~/.config/orchestra/config.toml` — Nutzer-Konfiguration, legt `orchestra init` an.
+4. `<projekt>/.orchestra/config.toml` — Projektdatei. Darf nur `master.mode`, `workers.max_compactions` und
+   `workers.timeout_minutes` setzen; alles andere wird ignoriert und gemeldet. Grund: Ein fremdes Repository
+   soll weder Adressen noch Modelle umleiten können.
+5. Umgebungsvariablen: `ORCHESTRA_MAX_WORKERS`, `ORCHESTRA_MAX_COMPACTIONS`, `ORCHESTRA_OLLAMA_URL`,
+   `ORCHESTRA_MEMORY_URL`, `SEARXNG_URL`.
 
-## Parallele Worker (gemessen am 2026-12-19 auf dem Ollama-Server)
-**Ein Worker zur Zeit** (durchgesetzt mit `ORCHESTRA_MAX_WORKERS=1`). Ein zweiter lohnt sich nur, wenn einer davon viel auf anderes wartet als auf das
-Modell (Webseiten, lange Testläufe). Ab drei wird nur die Warteschlange länger.
+Nach einer Modelländerung (oder einer Änderung, die OpenCode betrifft) `orchestra config apply` ausführen:
+es erzeugt `~/.config/opencode/opencode.jsonc` aus der Vorlage und der aktuellen Konfiguration.
 
-Ollama arbeitet gleichzeitige Anfragen hier nacheinander ab. Je 400 Token Ausgabe, kurzer Prompt, 2 Runden:
+### Betriebsarten und Komprimierungsgrenze
+`orchestra mode [sparsam|ausgewogen|schnell]` zeigt oder ändert die Betriebsart für das aktuelle Projekt.
+Standard ist **ausgewogen**:
+| Betriebsart | Was der Master tut |
+|---|---|
+| sparsam | schont das Kontingent: erledigt nur Kleines selbst, wartet sonst auf die Worker |
+| ausgewogen | nutzt Wartezeiten für Unabhängiges (Abnehmen, nächste Aufträge einreihen), mit Token-Budget je Auftrag |
+| schnell | übernimmt, was andere Schritte aufhält, und verbraucht mehr Kontingent |
 
-| Gleichzeitige Anfragen | Durchsatz gesamt | letzte Antwort fertig nach |
-|---|---|---|
-| 1 | 69–70 tok/s | 6 s |
-| 2 | 71–75 tok/s | 11 s |
-| 3 | 70–72 tok/s | 17 s |
+Das Budget (`master.budget_tokens`, Standard 30.000 neue Token je Auftrag in der Betriebsart ausgewogen) ist ein
+Startwert; der Mehrverbrauch ist noch nicht gemessen. Der Kurzbericht von `orchestra run` nennt den Verbrauch.
 
-Zwei kleine Coder-Tasks (je ein Python-Modul mit Tests), erst nacheinander, dann gleichzeitig:
+Komprimierungsgrenze: `workers.max_compactions`, Standard 3. Hält ein Worker länger als die Grenze an, gilt der
+Auftrag als zu groß und er stoppt mit BLOCKED — außer das Ergebnis wächst von einer Komprimierung zur nächsten;
+auch dann nie über 5.
 
-| Runde | nacheinander (Summe) | gleichzeitig (bis beide fertig) |
-|---|---|---|
-| 1 | 132 s, 9.822 Token | 92 s, 6.645 Token |
-| 2 | 74 s, 5.735 Token | 210 s, 13.869 Token |
-| **Durchsatz gesamt** | **76 tok/s** | **68 tok/s** |
+## Kontextlänge (gemessen)
+Gemessen am Ollama-Server (GPU ~24 GB): qwen4 mit 64k Kontext liegt ganz im VRAM und schreibt schneller als mit
+128k (rund 108 tok/s); kleinere Kontexte werden durch Komprimierungen langsamer und ungenauer. Alle Tabellen:
+[docs/messwerte.md](docs/messwerte.md).
 
-Die Laufzeiten allein sind nicht vergleichbar: Dasselbe Modell schreibt für denselben Auftrag mal doppelt so viel wie beim
-nächsten Mal. Pro Token waren zwei Worker zusammen nicht schneller, sondern etwa 10 % langsamer, und jeder einzelne lief
-nur etwa halb so schnell. Es sind nur zwei Runden, die 10 % sind also ein grober Wert.
+## Parallele Worker (gemessen)
+Gemessen: Ollama arbeitet gleichzeitige Anfragen hier nacheinander ab; zwei Worker zusammen waren pro Token etwa
+10 % langsamer als einer allein. Deshalb ist ein Worker zur Zeit der Standard. Alle Tabellen:
+[docs/messwerte.md](docs/messwerte.md).
 
 ## Websuche (SearXNG)
 SearXNG ist eine **Metasuchmaschine**. Es durchsucht nicht selbst das Web, sondern fragt Google, Bing,
@@ -233,6 +260,24 @@ ohne API-Key, ohne Kosten.
 Einschränkung: Die Quellen (vor allem Google) drosseln oder blockieren gelegentlich automatisierte Abfragen. Dann
 fallen einzelne Quellen zeitweise aus, und SearXNG liefert die Treffer der übrigen. Bei einem einzelnen Nutzer
 mit moderatem Volumen ist das selten ein Problem. Für sehr viele Abfragen wäre ein bezahlter Such-API-Dienst stabiler.
+
+## Selbstverbesserung
+`orchestra improve [--session ID] [--nur-messen]` gleicht eine Session mit den Zielen aus `self-improvement.md` ab:
+Erstens ohne Modellaufruf messen, dann den Worker bitten zu bewerten. Es schreibt den Abgleich nach
+`<state>/verbesserung/<session>/abgleich.md` und startet nur bei gescheiterten Läufen oder verfehlten Zielen einen
+Worker (`orchestra run worker selbstauswertung`), der Belege sammelt. Es ändert nie selbst Code oder Prompts.
+`/self-improvement` in Claude Code macht dasselbe: Der Master startet `orchestra improve` im Hintergrund, prüft
+jeden Vorschlag an seinem Beleg und legt dir höchstens drei Änderungen vor. **Jede Änderung braucht deine Freigabe.**
+
+Sind in einer Session mindestens zwei Tasks gescheitert, fordert der Kurzbericht den Master auf, die Auswertung nach
+dem letzten Task einmal zu starten.
+
+Was automatisch passiert: Jeder Worker-Versuch wird im Laufprotokoll festgehalten (Start, Ende, Ergebnis; Datei
+`~/.local/state/orchestra/laeufe.jsonl`, liegt nur auf dieser Maschine). `orchestra stats` rechnet die Kennzahlen
+daraus zusammen. Einträge älter als 90 Tage werden beim Start eines Laufs entfernt. `orchestra stats --task <name>`
+zeigt nur die Läufe eines Tasks: Name exakt (kein Teiltreffer), kombinierbar mit `--session` und `--json`;
+gleichnamige Tasks aus mehreren Projekten erscheinen gemeinsam. Mit `--task` sind die Master-Token je Auftrag nicht
+messbar — die Token der Session lassen sich keinem einzelnen Task zuordnen.
 
 ## Grenzen / offen
 - **Praktisch geprüft** (Linux-Notebook, Ollama): OpenCode 2.6.4 mit qwen4_128k, Worker in eigenen Herdr-Panes

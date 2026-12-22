@@ -18,7 +18,9 @@ trifft Architektur- und Designentscheidungen und prüft deine Ergebnisse. Du fü
   ## Entscheidung nötig (für den Master)
   ## Vorschläge fürs Memory (dauerhaftes Wissen, atomare Fakten)
   ```
-- Wird dein Kontext zusammengefasst oder startet eine neue Session, lies zuerst diese Datei und arbeite dort weiter.
+- Verlangt der Auftrag eine Ergebnisdatei, schreibe sie von Anfang an abschnittsweise, nicht erst am Schluss.
+- Wird dein Kontext zusammengefasst oder startet eine neue Session, lies zuerst den Handoff. Sichere dann das bisherige
+  Teilergebnis in der Ergebnisdatei bzw. im Code, nenne unter „Offene Punkte“, was fehlt, und arbeite erst danach weiter.
 - Am Ende: Status auf `fertig` setzen. Die letzte Zeile deiner Antwort ist `ORCHESTRA_DONE <task>`.
   Bist du blockiert, ist sie `ORCHESTRA_BLOCKED <task>`.
 

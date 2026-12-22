@@ -18,7 +18,7 @@
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": { "baseURL": "__OLLAMA_URL__/v1" },
       "models": {
-        "qwen4_64k:latest": { "limit": { "context": 65536, "output": 16384 } }
+        "__MODELS__": {}
       }
     }
   },
@@ -27,8 +27,8 @@
   "default_agent": "worker",
   // Modell auch für alles ohne eigene Angabe (Hilfs-Agents, Titel, Zusammenfassungen):
   // sonst sucht OpenCode einen Standard-Anbieter, der hier nicht konfiguriert ist
-  "model": "ollama/qwen4_64k:latest",
-  "small_model": "ollama/qwen4_64k:latest",
+  "model": "__MODEL__",
+  "small_model": "__MODEL__",
 
   // ── Werkzeuge per MCP ───────────────────────────────────────────────────────────
   // memory:  persistentes Neo4j-Memory (Worker dürfen nur lesen, siehe permissions)
