@@ -4,6 +4,7 @@
 Grundlage: .orchestra/<task>/run.json (von tools/run_report.py), pid (von tools/run_worker.py) und handoff.md.
 Nur Python-Standardbibliothek."""
 import os
+import re
 import signal
 import sys
 import time
@@ -99,6 +100,12 @@ def satz(task, projekt):
         return "unerwartet beendet"
     if status:
         return f"{status}" + (f": {lauf['grund']}" if lauf.get("grund") else "")
+    # Ohne run.json (direkt mit `orchestra worker` gestartet oder älterer Lauf) zählen Log und Prozess. Der
+    # Handoff bleibt bei Abbruch oder Komprimierungsgrenze auf „in Arbeit" stehen.
+    pid = old_pid_of(dir_)
+    if pid and (os.path.isdir("/proc/self") or not laufprotokoll._lebt(int(pid) if pid.isdigit() else 0)):
+        meldungen = re.findall(rf"ORCHESTRA_(DONE|BLOCKED) {re.escape(task)}", read_text(os.path.join(dir_, "log.txt")))
+        return meldungen[-1] if meldungen else "beendet ohne Abschlussmeldung"
     kopf = (read_text(os.path.join(dir_, "handoff.md")).splitlines() or [""])[0]
     return kopf.partition("— ")[2] or "nicht gestartet"
 

@@ -159,5 +159,59 @@ class Platz(Basis):
         self.assertEqual(self.ende(warten)[1], 0)
 
 
+class StatusOhneRunJson(Basis):
+    """Läufe ohne run.json: direkt mit `orchestra worker` gestartet oder von vor dessen Einführung."""
+
+    def lege_an(self, task, log=None, pid="999999999", handoff="in Arbeit"):
+        d = self.p / ".orchestra" / task
+        d.mkdir(parents=True)
+        (d / "handoff.md").write_text(f"# {task} — Status: {handoff}\n")
+        if pid is not None:
+            (d / "pid").write_text(pid + "\n")
+        if log is not None:
+            (d / "log.txt").write_text(log)
+
+    def zeile(self, task):
+        aus, code = self.cli("status")
+        self.assertEqual(code, 0, aus)
+        return next(z.split(None, 1)[1] for z in aus.splitlines() if z.split()[:1] == [task])
+
+    def test_abschlussmeldung_im_log_geht_vor_handoff(self):
+        self.lege_an("grenze", "orchestra: 6 Komprimierungen\nORCHESTRA_BLOCKED grenze\n")
+        self.lege_an("gut", "ORCHESTRA_DONE gut\n")
+        self.lege_an("zuletzt", "ORCHESTRA_DONE zuletzt\nORCHESTRA_BLOCKED zuletzt\n")
+        self.assertEqual(self.zeile("grenze"), "BLOCKED")
+        self.assertEqual(self.zeile("gut"), "DONE")
+        self.assertEqual(self.zeile("zuletzt"), "BLOCKED")
+
+    def test_toter_prozess_ohne_meldung_ist_nicht_in_arbeit(self):
+        self.lege_an("tot", "Error: abgestürzt\n")
+        self.lege_an("ohnelog")
+        self.lege_an("fremd", "", pid=str(os.getpid()))   # pid inzwischen von einem anderen Prozess benutzt
+        for task in ("tot", "ohnelog", "fremd"):
+            self.assertEqual(self.zeile(task), "beendet ohne Abschlussmeldung")
+
+    def test_ohne_pid_bleibt_der_handoff(self):
+        self.lege_an("nurhandoff", pid=None, handoff="fertig")
+        self.assertEqual(self.zeile("nurhandoff"), "Status: fertig")
+
+    def test_direkt_gestarteter_worker(self):
+        aus, code = self.cli("worker", "coder", "direkt", "x")
+        self.assertEqual(code, 0, aus)
+        self.assertFalse((self.p / ".orchestra" / "direkt" / "run.json").exists())
+        self.warte_status("direkt", "DONE")
+
+
+class Hilfe(Basis):
+    def test_hilfe_ist_erfolg_unbekannter_befehl_nicht(self):
+        for option in ("--help", "-h"):
+            aus, code = self.cli(option)
+            self.assertEqual(code, 0)
+            self.assertIn("orchestra stats", aus)
+        aus, code = self.cli("gibtsnicht")
+        self.assertEqual(code, 1)
+        self.assertIn("orchestra stats", aus)
+
+
 if __name__ == "__main__":
     unittest.main()

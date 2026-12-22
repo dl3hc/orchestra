@@ -323,5 +323,7 @@ PY
     fi
     ;;
 
+  --help|-h) awk 'NR>1 && /^#/ {print; next} NR>1 {exit}' "$0" ;;
+
   *) awk 'NR>1 && /^#/ {print; next} NR>1 {exit}' "$0"; exit 1 ;;
 esac
