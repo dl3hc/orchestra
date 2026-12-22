@@ -12,8 +12,9 @@ tragen (`orchestra worker` legt sie mit Session, Versuch und Auftragslänge in
   CHECK_FAILED/TIMEOUT) und Abnahme (ok/fehler/keine) — je Versuch genau einmal.
   DONE mit Abnahme `fehler` heißt: Der Worker bessert in einem weiteren Versuch nach.
 
-`orchestra stats [--session ID] [--json]` führt die Ereignisse je Versuch zusammen und
-rechnet die Kennzahlen aus self-improvement.md.
+`orchestra stats [--session ID] [--task NAME] [--json]` führt die Ereignisse je Versuch
+zusammen und rechnet die Kennzahlen aus self-improvement.md. `--session` und `--task`
+filtern (zusammen als UND, exakter Namensvergleich nach dem Zusammenführen).
 
 Anhängen: eine JSON-Zeile pro Ereignis, ein einziger os.write auf einen O_APPEND-Descriptor
 unter exklusiver flock-Sperre (`<state>/laeufe.lock`). Jeder Schreiber hält dasselbe Lock,
@@ -291,9 +292,13 @@ def _master_log_finden(session_id):
     return treffer[0] if treffer else None
 
 
-def kennzahlen(alle, master_log=None):
+def kennzahlen(alle, master_log=None, task_filter=None):
     """Die Kennzahlen aus self-improvement.md — nur die hier messbaren.
-    Nicht Messbares ist None (JSON: null), nie 0."""
+    Nicht Messbares ist None (JSON: null), nie 0.
+
+    task_filter: mit `--task` ist `master_token_je_auftrag` immer nicht messbar —
+    die gelesenen Token gehören der ganzen Session und lassen sich keinem einzelnen
+    Task zuordnen (auch nicht bei gleichzeitigen --session-Filter)."""
     # Bewusst abgebrochene Läufe sagen nichts über die Qualität aus und zählen in keiner Quote.
     versuche = [v for v in alle if v.get("status") not in ABGEBROCHEN]
     beendet = [v for v in versuche if v.get("status") != "läuft"]
@@ -315,7 +320,12 @@ def kennzahlen(alle, master_log=None):
     # würden sich bei gleichzeitigen Aufträgen überlappen und doppelt zählen.
     master = {"wert": None, "abgeschlossene_auftraege": 0,
               "grund": "nur mit --session und vorhandenem Claude-Protokoll"}
-    if master_log:
+    if task_filter is not None:
+        # Session-Token sind einer Session zugeordnet, nicht einem Task → nie messbar,
+        # auch wenn ein Claude-Protokoll vorhanden ist.
+        master["grund"] = ("Task-Filter: die Token der ganzen Session lassen sich "
+                           "keinem einzelnen Task zuordnen")
+    elif master_log:
         fertig = {(v.get("projekt"), v.get("task")) for v in versuche
                   if v.get("status") == "DONE" and v.get("abnahme") != "fehler"}
         try:
@@ -357,28 +367,41 @@ def _prozent(quote):
 
 
 def stats(argv):
-    """`orchestra stats [--session ID] [--json]` — Liste der Läufe und Kennzahlen."""
+    """`orchestra stats [--session ID] [--task NAME] [--json]` — Liste der Läufe und
+    Kennzahlen. `--task` filtert exakt auf den Task-Namen (nach dem Zusammenführen zu
+    Versuchen); mit `--session` gilt beides zusammen als UND."""
     session_filter = None
+    task_filter = None
     als_json = False
+    usage = "usage: orchestra stats [--session ID] [--task NAME] [--json]"
     i = 0
     while i < len(argv):
         arg = argv[i]
         if arg == "--session" and i + 1 < len(argv):
             session_filter = argv[i + 1]; i += 2
+        elif arg == "--task" and i + 1 < len(argv) and not argv[i + 1].startswith("-"):
+            task_filter = argv[i + 1]; i += 2
         elif arg == "--json":
             als_json = True; i += 1
         else:
-            print(f"stats: unbekannte Option: {arg}", file=sys.stderr)
-            print("usage: orchestra stats [--session ID] [--json]", file=sys.stderr)
+            if arg == "--task":
+                print("stats: --task erwartet einen Wert (Name des Tasks)", file=sys.stderr)
+            else:
+                print(f"stats: unbekannte Option: {arg}", file=sys.stderr)
+            print(usage, file=sys.stderr)
             return 2
     dir_ = state_dir()
     ereignisse, korrupt = lies(dir_)
     versuche = vereinige(ereignisse)
+    if task_filter is not None:
+        # exakter Namensvergleich, kein Teiltreffer; ohne Projektfilter: derselbe
+        # Task-Name in mehreren Projekten zeigt alle Treffer
+        versuche = [v for v in versuche if v.get("task") == task_filter]
     if session_filter is not None:
         versuche = [v for v in versuche if v.get("session") == session_filter]
     session_ids = sorted({v["session"] for v in versuche if v.get("session")})
     master_log = _master_log_finden(session_filter)
-    kennz = kennzahlen(versuche, master_log)
+    kennz = kennzahlen(versuche, master_log, task_filter)
 
     if als_json:
         print(json.dumps({"protokoll": log_path(dir_), "versuche": versuche,
@@ -416,7 +439,10 @@ def stats(argv):
         print(f"  Vom Master gelesene Token je abgeschlossenem Auftrag: {mt['wert']:.0f} "
               f"({mt['abgeschlossene_auftraege']} abgeschlossene Aufträge, "
               f"insgesamt {mt['token_gesamt']})")
-    if session_filter and not session_ids:
+    if task_filter is not None and not versuche:
+        in_session = f" in der Session {session_filter}" if session_filter else ""
+        print(f"(kein Lauf des Tasks {task_filter}{in_session})", file=sys.stderr)
+    elif session_filter and not session_ids:
         print(f"(keine Läufe der Session {session_filter})", file=sys.stderr)
     return 0
 
@@ -427,7 +453,7 @@ def main(argv):
     if len(argv) == 3 and argv[1] == "lauf-info":   # intern, von `orchestra worker`
         schreibe_lauf_info(argv[2])
         return 0
-    print("usage: laufprotokoll.py stats [--session ID] [--json]", file=sys.stderr)
+    print("usage: laufprotokoll.py stats [--session ID] [--task NAME] [--json]", file=sys.stderr)
     return 2
 
 

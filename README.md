@@ -141,7 +141,7 @@ orchestra wait t1-login
 orchestra watch t1-login     # Ausgabe live mitlesen
 orchestra status             # je Task ein Satz: wartet, läuft oder Ergebnis
 orchestra cancel t1-login    # Worker und Aufsicht beenden, auch wartende; kein Neustart
-orchestra stats              # Läufe und Kennzahlen aus dem Laufprotokoll
+orchestra stats              # Läufe und Kennzahlen aus dem Laufprotokoll; --task <name> filtert einen Task
 ```
 
 `orchestra run` führt nach dem Worker den Befehl aus `--check` aus. Schlägt er fehl, bekommt der Worker die Ausgabe und
@@ -274,7 +274,10 @@ dem letzten Task einmal zu starten.
 
 Was automatisch passiert: Jeder Worker-Versuch wird im Laufprotokoll festgehalten (Start, Ende, Ergebnis; Datei
 `~/.local/state/orchestra/laeufe.jsonl`, liegt nur auf dieser Maschine). `orchestra stats` rechnet die Kennzahlen
-daraus zusammen. Einträge älter als 90 Tage werden beim Start eines Laufs entfernt.
+daraus zusammen. Einträge älter als 90 Tage werden beim Start eines Laufs entfernt. `orchestra stats --task <name>`
+zeigt nur die Läufe eines Tasks: Name exakt (kein Teiltreffer), kombinierbar mit `--session` und `--json`;
+gleichnamige Tasks aus mehreren Projekten erscheinen gemeinsam. Mit `--task` sind die Master-Token je Auftrag nicht
+messbar — die Token der Session lassen sich keinem einzelnen Task zuordnen.
 
 ## Grenzen / offen
 - **Praktisch geprüft** (Linux-Notebook, Ollama): OpenCode 2.6.4 mit qwen4_128k, Worker in eigenen Herdr-Panes

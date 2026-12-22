@@ -22,7 +22,7 @@
 #   orchestra init [--yes] [--profil klein|mittel|groß]  Einstellungen mit wenigen Fragen anlegen
 #   orchestra config [show|check|apply]  Einstellungen mit Herkunft zeigen, prüfen, in die OpenCode-Konfiguration übernehmen
 #   orchestra mode [sparsam|ausgewogen|schnell]  Betriebsart des Masters für dieses Projekt zeigen oder ändern
-#   orchestra stats [--session ID] [--json]  Läufe und Kennzahlen aus dem Laufprotokoll
+#   orchestra stats [--session ID] [--task NAME] [--json]  Läufe und Kennzahlen aus dem Laufprotokoll
 #   orchestra improve [--session ID] [--nur-messen]  Session mit den Zielen in self-improvement.md abgleichen und
 #                                   höchstens drei Verbesserungen vorschlagen lassen; ändert selbst nichts
 #   orchestra cancel <task>         Worker und Aufsicht beenden, auch wartende; kein Neustart, keine Abnahme

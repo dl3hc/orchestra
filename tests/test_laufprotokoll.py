@@ -521,6 +521,160 @@ class Fall10QuoteErsterVersuch(Basis):
         self.assertIn("Anteil beim ersten Versuch abgenommen: 1 von 2 (50 %)", rt.stdout)
 
 
+class Fall11TaskFilter(Basis):
+    """`orchestra stats --task <name>`: exakter Namensvergleich nach dem Zusammenführen,
+    UND mit --session, ohne Projektfilter; mit --task nie master_token_je_auftrag."""
+
+    SESSEL = "sess-task-filter"
+
+    def schreibe_versuch(self, task, session=None, versuch=1, status="DONE",
+                          abnahme="ok", dauer=5.0, projekt="proj-a", lauf_id=None):
+        """Ein vollständiges Ereignis-Set (start/end/result) direkt ins Protokoll schreiben."""
+        vid = lauf_id or f"lauf-{task}-{versuch}-{session or 'ohne'}"
+        felder = {"session": session, "versuch": versuch, "projekt": projekt}
+        evs = [dict(laufprotokoll.ereignis(vid, "start", task), **felder),
+               dict(laufprotokoll.ereignis(vid, "end", task), **felder,
+                    status=status, dauer_s=dauer),
+               dict(laufprotokoll.ereignis(vid, "result", task), **felder,
+                    status=status, abnahme=abnahme)]
+        for ev in evs:
+            self.assertTrue(laufprotokoll.append(str(self.state), ev))
+
+    def test_task_filter_exakter_name_ohne_teiltreffer(self):
+        """`--task t1` zeigt nur den Task t1, nicht t1-api; ohne Filter bleibt alles sichtbar."""
+        self.schreibe_versuch("t1", session="s1")
+        self.schreibe_versuch("t1-api", session="s2")
+        self.schreibe_versuch("t2", session="s1")
+
+        data = self.stats_json()  # ohne --task: unverändert alle drei
+        self.assertEqual({v["task"] for v in data["versuche"]}, {"t1", "t1-api", "t2"})
+
+        for args, erwartet in [(["--task", "t1"], {"t1"}),
+                               (["--task", "t1-api"], {"t1-api"}),
+                               (["--task", "t2"], {"t2"})]:
+            with self.subTest(args=args):
+                r = self.orchestra("stats", *args, "--json", timeout=60)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                payload = json.loads(r.stdout)  # stdout bleibt gültiges JSON
+                self.assertEqual({v["task"] for v in payload["versuche"]}, erwartet)
+
+        # Textausgabe listet nur den gefilterten Task
+        r = self.orchestra("stats", "--task", "t1", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("t1", r.stdout)
+        self.assertNotIn("t1-api", r.stdout)
+
+    def test_task_und_session_als_und_in_beliebiger_reihenfolge(self):
+        """--task und --session zusammen: UND, in beliebiger Reihenfolge identisch."""
+        self.schreibe_versuch("t1", session="s1")
+        self.schreibe_versuch("t1", session="s2")
+        self.schreibe_versuch("t2", session="s1")
+
+        def filtere(*args):
+            r = self.orchestra("stats", *args, "--json", timeout=60)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return json.loads(r.stdout)["versuche"]
+
+        je = lambda v: [(x["task"], x.get("session")) for x in v]
+        self.assertEqual(je(filtere("--task", "t1", "--session", "s1")), [("t1", "s1")])
+        self.assertEqual(je(filtere("--session", "s1", "--task", "t1")), [("t1", "s1")])
+        self.assertEqual(je(filtere("--task", "t1", "--session", "s2")), [("t1", "s2")])
+        # keine Überschneidung → leer, aber kein Fehler
+        self.assertEqual(je(filtere("--task", "t2", "--session", "s2")), [])
+
+    def test_task_filter_ohne_projektfilter_zeigt_alle_projekte(self):
+        """Derselbe Task-Name in mehreren Projekten: alle Treffer, kein Projektfilter."""
+        self.schreibe_versuch("tx", session="s1", projekt="proj-a", lauf_id="id-a")
+        self.schreibe_versuch("tx", session="s2", projekt="proj-b", lauf_id="id-b")
+
+        payload = json.loads(self.orchestra("stats", "--task", "tx", "--json",
+                                            timeout=60).stdout)
+        self.assertEqual(len(payload["versuche"]), 2)
+        self.assertEqual({v["projekt"] for v in payload["versuche"]}, {"proj-a", "proj-b"})
+
+    def test_master_token_mit_task_filter_nicht_messbar(self):
+        """Mit --task ist master_token_je_auftrag immer null — auch bei --session und
+        vorhandenem Claude-Protokoll (die Session-Token sind keinem Task zuzuordnen)."""
+        # Vorlage: DONE/ok-Auftrag der Session, damit die Kennzahl ohne Filter messbar wäre
+        self.schreibe_versuch("t1", session=self.SESSEL)
+        # Schein-Claude-Protokoll wie in Fall9
+        ordner = self.home / ".claude" / "projects" / "ander-proj"
+        ordner.mkdir(parents=True)
+        zeile = json.dumps({"type": "assistant",
+                            "message": {"id": "m1",
+                                        "usage": {"input_tokens": 100,
+                                                 "cache_creation_input_tokens": 50,
+                                                 "cache_read_input_tokens": 1000,
+                                                 "output_tokens": 7}},
+                            "timestamp": "2026-01-01T00:00:00Z"})
+        (ordner / f"{self.SESSEL}.jsonl").write_text(zeile + "\n", encoding="utf-8")
+
+        # Ohne --task: messbar (Beweis, dass das Protokoll gefunden wird)
+        ohne = self.stats_json(session=self.SESSEL)
+        mt = ohne["kennzahlen"]["master_token_je_auftrag"]
+        self.assertIsNotNone(mt["wert"])
+        self.assertIsNone(mt["grund"])
+
+        # Mit --task: nie messbar, mit verständlichem Grund — in beiden Filter-Reihenfolgen
+        for args in (["--task", "t1", "--session", self.SESSEL],
+                     ["--session", self.SESSEL, "--task", "t1"],
+                     ["--task", "t1"]):
+            with self.subTest(args=args):
+                payload = json.loads(self.orchestra("stats", *args, "--json",
+                                                    timeout=60).stdout)
+                mt = payload["kennzahlen"]["master_token_je_auftrag"]
+                self.assertIsNone(mt["wert"])
+                self.assertIsNotNone(mt["grund"])
+                self.assertIn("Task", mt["grund"])
+
+    def test_kein_treffer_leere_liste_quoten_nicht_messbar_exit_0(self):
+        """--task ohne Treffer: leere Liste, Quoten nicht messbar (nie 0 %), Hinweis auf
+        stderr mit dem Task-Namen, Exit 0; JSON gültig, Hinweis nicht auf stdout."""
+        self.schreibe_versuch("t1", session="s1")
+
+        # Textausgabe: Exit 0, Hinweis auf stderr nennt den Task, stdout ohne den Filterbegriff
+        r = self.orchestra("stats", "--task", "t9", timeout=60)
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("t9", r.stderr)
+        self.assertNotIn("t9", r.stdout)
+
+        # Die Session hat Läufe, nur nicht von diesem Task
+        r = self.orchestra("stats", "--session", "s1", "--task", "t9", timeout=60)
+        self.assertIn("kein Lauf des Tasks t9 in der Session s1", r.stderr)
+        self.assertNotIn("keine Läufe der Session", r.stderr)
+
+        # JSON-Ausgabe bleibt gültiges JSON mit leerer Liste und nicht messbaren Quoten
+        rj = self.orchestra("stats", "--task", "t9", "--json", timeout=60)
+        self.assertEqual(rj.returncode, 0)
+        payload = json.loads(rj.stdout)
+        kennz = payload["kennzahlen"]
+        self.assertEqual(payload["versuche"], [])
+        self.assertEqual(kennz["versuche"], 0)
+        self.assertIsNone(kennz["erster_versuch_abgenommen"]["wert"])
+        self.assertEqual(kennz["erster_versuch_abgenommen"]["nenner"], 0)
+        self.assertIsNone(kennz["blockiert_wegen_komprimierungsgrenze"]["wert"])
+        self.assertIsNone(kennz["verlorene_worker_zeit"]["wert"])
+        self.assertIsNone(kennz["master_token_je_auftrag"]["wert"])
+
+    def test_task_ohne_wert_exit_2_mit_usage(self):
+        """`--task` ohne Wert: Fehlermeldung und usage auf stderr, Exit 2."""
+        r = self.orchestra("stats", "--task", timeout=60)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("--task", r.stderr)
+        self.assertIn("usage: orchestra stats [--session ID] [--task NAME] [--json]",
+                      r.stderr)
+        self.assertEqual(r.stdout, "")
+        self.assertNotIn("unbekannte Option", r.stderr)
+        # eine folgende Option ist kein Task-Name
+        r = self.orchestra("stats", "--task", "--json", timeout=60)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("--task erwartet einen Wert", r.stderr)
+        # unbekannte Option zeigt jetzt ebenfalls die erweiterte usage-Zeile
+        r = self.orchestra("stats", "--falsch", timeout=60)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("--task NAME", r.stderr)
+
+
 class AbgebrochenZaehltNicht(unittest.TestCase):
     def test_bewusste_abbrueche_in_keiner_quote(self):
         sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
