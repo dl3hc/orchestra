@@ -2,7 +2,7 @@
 # Copy into the target repo: .github/workflows/pr-agent.yml
 #
 # Variant A (default): GitHub-hosted runner, frontier model directly (Secret ANTHROPIC_KEY).
-# Variant B (local first): self-hosted runner (runs-on: [self-hosted]) und
+# Variant B (local first): self-hosted runner (runs-on: [self-hosted]) and
 #   config.model via the LiteLLM proxy: OPENAI__API_BASE=http://127.0.0.1:4000, OPENAI__KEY=LiteLLM-Key,
 #   config.model=openai/frontier-review (local fallback via LiteLLM).
 name: pr-agent

@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""Einrichtung der Orchestra-Nutzerkonfiguration (`orchestra init`).
+"""Setup of the Orchestra user configuration (`orchestra init`).
 
-`orchestra init [--yes] [--profil klein|mittel|groß]` stellt höchstens fünf Fragen (je eine mit
-Vorschlag; Enter übernimmt den Vorschlag) und schreibt ~/.config/orchestra/config.toml:
-Ollama-Adresse, Worker-Modell, Memory-Adresse oder none, Such-Adresse oder none, Betriebsart.
+`orchestra init [--yes] [--profil klein|mittel|groß]` asks at most five questions (each with a
+suggestion; Enter accepts the suggestion) and writes ~/.config/orchestra/config.toml:
+Ollama address, worker model, memory address or none, search address or none, mode.
 
-Die Vorschläge kommen aus der Erkennung: vorhandene Einstellungen (konfig.lade()), erreichbare
-Dienste, Modelle auf dem Ollama-Server (/api/tags), num_ctx der Modellvariante (/api/show),
-Grafikspeicher über nvidia-smi (nur wenn der Ollama-Server auf diesem Rechner läuft) und Herdr
-im PATH. Ohne Terminal (stdin kein TTY) oder mit --yes werden keine Fragen gestellt.
+The suggestions come from detection: existing settings (load_config()), reachable services, models on the
+Ollama server (/api/tags), num_ctx of the model variant (/api/show), graphics memory via
+nvidia-smi (only when the Ollama server runs on this machine) and Herdr in the PATH.
+Without a terminal (stdin not a TTY) or with --yes no questions are asked.
 
-Profile setzen nur den Kontext und wählen ein passendes vorhandenes Modell:
-    klein 32768 — nicht gemessen;  mittel 65536 — gemessen (Grafikkarte mit 24 GB);
-    groß 131072 — nicht gemessen.
-Gibt es für das Profil keine Variante mit passendem num_ctx, bricht das Werkzeug ab, schreibt
-nichts und nennt den Befehl, mit dem sich die Variante anlegen lässt.
+Profiles only set the context and pick a fitting existing model:
+    klein 32768 — not measured;  mittel 65536 — measured (graphics card with 24 GB);
+    groß 131072 — not measured.
+If no variant with a fitting num_ctx exists for the profile, the tool aborts, writes nothing, and
+gives the command that creates the variant.
 
-Nur Python-Standardbibliothek; aus tools/orch_config.py werden importiert:
-SCHEMA, lade, nutzer_config_pfad, _ollama_request, _num_ctx_der_variante.
+Standard library only; imported from tools/orch_config.py:
+SCHEMA, load_config, user_config_path, _ollama_request, _num_ctx_of_variant.
 """
 import datetime
 import json
@@ -31,48 +31,48 @@ import urllib.request
 
 from orch_config import ENV_FILE, USER_CONFIG, SCHEMA, load_config, user_config_path, _ollama_request, _num_ctx_of_variant
 
-TIME_LIMIT = 3.0  # Sekunden je Dienste-Abfrage
+TIME_LIMIT = 3.0  # seconds per service query
 STANDARD_OLLAMA = "http://127.0.0.1:11434"
 
-# Profil → Kontextgröße. Nur "mittel" ist gemessen (Grafikkarte mit 24 GB); klein und groß
-# werden in Ausgabe und Hilfe als "nicht gemessen" bezeichnet.
+# Profile → context size. Only "mittel" is measured (graphics card with 24 GB); klein and groß
+# are labelled "not measured" in output and help.
 PROFILE_CONTEXT = {"klein": 32768, "mittel": 65536, "groß": 131072}
 PROFILE_ALIAS = {"klein": "klein", "mittel": "mittel", "gross": "groß", "groß": "groß"}
 MODES = ("sparsam", "ausgewogen", "schnell")
 MODE_EXPLANATIONS = {
-    "sparsam": "schont das Kontingent, der Master wartet auf die Worker",
-    "ausgewogen": "der Master nutzt Wartezeiten, mit Budget",
-    "schnell": "der Master übernimmt, was andere Schritte aufhält, und verbraucht mehr",
+    "sparsam": "saves quota, the master waits for the workers",
+    "ausgewogen": "the master uses waiting time, with budget",
+    "schnell": "the master takes over what would hold up other steps, and uses more",
 }
 
-# Kurze deutsche Beschreibung je Schlüssel (für Kommentare in der erzeugten Datei).
+# Short description per key (for comments in the generated file).
 DESCRIPTION = {
-    "master.backend": "Backend, das den Master steuert",
-    "master.model": "Modell des Masters",
-    "master.budget_tokens": "Neue Token, die der Master je Auftrag liest (Startwert, noch nicht gemessen)",
-    "master.max_output": "Zeichen je Befehlsausgabe des Masters (Startwert, noch nicht gemessen)",
-    "master.mode": "Betriebsart des Masters: sparsam, ausgewogen oder schnell",
-    "workers.max_parallel": "Anzahl parallel laufender Worker",
-    "workers.model": "Modell der Worker",
-    "workers.context": "Kontextfenster der Worker; muss zu num_ctx der gewählten Variante passen",
-    "workers.max_compactions": "Maximale Zahl Komprimierungen je Worker",
-    "workers.timeout_minutes": "Zeitlimit je Worker in Minuten",
-    "workers.roles.coder.model": "Modell der Rolle coder; ohne Eintrag erbt sie workers.model",
-    "workers.roles.worker.model": "Modell der Rolle worker; ohne Eintrag erbt sie workers.model",
-    "workers.roles.researcher.model": "Modell der Rolle researcher; ohne Eintrag erbt sie workers.model",
-    "services.ollama": "Adresse des Ollama-Servers",
-    "services.memory": "Adresse des Memory-Dienstes oder \"none\"",
-    "services.search": "Adresse der Websuche oder \"none\"",
-    "ui.herdr": "Herdr-Nutzung: auto (zur Laufzeit prüfen) oder none",
+    "master.backend": "backend that drives the master",
+    "master.model": "model of the master",
+    "master.budget_tokens": "new tokens the master reads per brief (start value, not yet measured)",
+    "master.max_output": "characters per command output of the master (start value, not yet measured)",
+    "master.mode": "mode of the master: sparsam, ausgewogen or schnell",
+    "workers.max_parallel": "number of workers running in parallel",
+    "workers.model": "model of the workers",
+    "workers.context": "context window of the workers; must match num_ctx of the chosen variant",
+    "workers.max_compactions": "maximum number of compactions per worker",
+    "workers.timeout_minutes": "time limit per worker in minutes",
+    "workers.roles.coder.model": "model of the coder role; without an entry it inherits workers.model",
+    "workers.roles.worker.model": "model of the worker role; without an entry it inherits workers.model",
+    "workers.roles.researcher.model": "model of the researcher role; without an entry it inherits workers.model",
+    "services.ollama": "address of the Ollama server",
+    "services.memory": "address of the memory service or \"none\"",
+    "services.search": "address of the web search or \"none\"",
+    "ui.herdr": "Herdr usage: auto (check at runtime) or none",
 }
 
 
 # ---------------------------------------------------------------------------
-# austauschbare Bausteine (Tests ersetzen sie)
+# swappable building blocks (tests replace them)
 # ---------------------------------------------------------------------------
 
 def is_tty():
-    """True, wenn stdin ein Terminal ist (dann dürfen Fragen gestellt werden)."""
+    """True when stdin is a terminal (then questions may be asked)."""
     isatty = getattr(sys.stdin, "isatty", None)
     try:
         return bool(isatty()) if callable(isatty) else False
@@ -81,7 +81,7 @@ def is_tty():
 
 
 def read_input(text):
-    """Fragt `text` am Terminal ab; gibt den gestrippten Text oder None (Enter/EOF) zurück."""
+    """Ask `text` at the terminal; return the stripped text or None (Enter/EOF)."""
     try:
         answer = input(text)
     except EOFError:
@@ -91,7 +91,7 @@ def read_input(text):
 
 
 def graphics_memory_mib():
-    """Gesamter Grafikspeicher in MiB über nvidia-smi; None, wenn der Befehl fehlt oder Unsinn liefert."""
+    """Total graphics memory in MiB via nvidia-smi; None if the command is missing or returns nonsense."""
     try:
         result = subprocess.run(
             ["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
@@ -114,27 +114,27 @@ def herdr_on_path():
 
 
 # ---------------------------------------------------------------------------
-# Erkennung
+# detection
 # ---------------------------------------------------------------------------
 
 class Detection:
-    """Ergebnis der Erkennung: was erreichbar ist und welche Vorschläge daraus folgen."""
+    """Result of detection: what is reachable and what suggestions follow from it."""
 
     def __init__(self):
-        self.ollama_base = STANDARD_OLLAMA   # besserer Vorschlag für die Ollama-Adresse
+        self.ollama_base = STANDARD_OLLAMA   # better suggestion for the Ollama address
         self.ollama_reachable = False
-        self.model_names = []                     # Namen von /api/tags
-        self.variants = []                   # [(modellname, num_ctx oder None)]
+        self.model_names = []                     # names from /api/tags
+        self.variants = []                   # [(model name, num_ctx or None)]
         self.memory_suggestion = "none"
         self.search_suggestion = "none"
         self.herdr = False
-        self.graphics_mib = None                # nur gesetzt, wenn der Ollama-Server lokal läuft
+        self.graphics_mib = None                # only set when the Ollama server runs locally
         self.server_is_local = False
-        self.messages = []                   # deutschsprachige Hinweise zur Erkennung
+        self.messages = []                   # notes about detection
 
 
 def _address_is_local(base):
-    """True, wenn die Adresse auf diesen Rechner zeigt (nicht auf einen anderen Rechner)."""
+    """True when the address points to this machine (not to another machine)."""
     try:
         host = urllib.parse.urlparse(base).hostname or ""
     except ValueError:
@@ -143,38 +143,38 @@ def _address_is_local(base):
 
 
 def _reachable(address, time_limit=TIME_LIMIT):
-    """Ob unter der Adresse ein Dienst antwortet. Ein HTTP-Fehler (405 etc.) zählt als erreichbar."""
+    """Whether a service answers at the address. An HTTP error (405 etc.) counts as reachable."""
     try:
         with urllib.request.urlopen(urllib.request.Request(address), timeout=time_limit):
             return True
     except urllib.error.HTTPError:
-        return True  # Der Server lebt, wenn auch die Anfrage falsch war.
+        return True  # The server is alive even when the request was wrong.
     except (urllib.error.URLError, OSError, ValueError):
         return False
 
 
 def detect(old_values, time_limit=TIME_LIMIT):
-    """Vorschläge und Hinweise aus vorhandenen Einstellungen und erreichbaren Diensten sammeln."""
+    """Collect suggestions and notes from existing settings and reachable services."""
     detected = Detection()
     base = old_values.get("services.ollama")
     if isinstance(base, str) and base.startswith(("http://", "https://")):
         detected.ollama_base = base
     detected.server_is_local = _address_is_local(detected.ollama_base)
 
-    # Ollama-Server: Modelleliste (/api/tags) und num_ctx je Variante (/api/show).
-    # Der lokale Grafikspeicher zählt nur, wenn der Ollama-Server auf diesem Rechner läuft.
+    # Ollama server: model list (/api/tags) and num_ctx per variant (/api/show).
+    # The local graphics memory only counts when the Ollama server runs on this machine.
     if detected.server_is_local:
         detected.graphics_mib = graphics_memory_mib()
     if detected.graphics_mib is None and detected.server_is_local:
-        detected.messages.append("Grafikspeicher: unbekannt (nvidia-smi fehlt oder nicht ausgewertet).")
+        detected.messages.append("Graphics memory: unknown (nvidia-smi missing or not evaluated).")
     try:
         tags = _ollama_request(detected.ollama_base, "/api/tags", None, time_limit)
         detected.model_names = [m.get("name") for m in tags.get("models", []) if isinstance(m, dict) and m.get("name")]
         detected.ollama_reachable = True
     except (urllib.error.URLError, OSError, ValueError) as exc:
         detected.messages.append(
-            f"Ollama unter {detected.ollama_base} nicht erreichbar ({exc}); "
-            f"bisherige Adresse und bisheriges Modell ({old_values.get('workers.model')}) werden behalten.")
+            f"Ollama at {detected.ollama_base} not reachable ({exc}); "
+            f"keeping the previous address and previous model ({old_values.get('workers.model')}).")
 
     if detected.ollama_reachable:
         for name in detected.model_names:
@@ -182,10 +182,10 @@ def detect(old_values, time_limit=TIME_LIMIT):
                 show = _ollama_request(detected.ollama_base, "/api/show", {"name": name}, time_limit)
                 detected.variants.append((name, _num_ctx_of_variant(show)))
             except (urllib.error.URLError, OSError, ValueError) as exc:
-                detected.messages.append(f"Ollama {detected.ollama_base}: num_ctx für {name!r} nicht abfragbar ({exc}).")
+                detected.messages.append(f"Ollama {detected.ollama_base}: num_ctx not queryable for {name!r} ({exc}).")
                 detected.variants.append((name, None))
 
-    # Memory und Suche: bisherige Adresse nur als Vorschlag, wenn erreichbar; sonst "none"
+    # Memory and search: previous address only as suggestion when reachable; otherwise "none"
     for key_names, field_name in (("services.memory", "memory_suggestion"), ("services.search", "search_suggestion")):
         value = old_values.get(key_names)
         if isinstance(value, str) and value.startswith(("http://", "https://")):
@@ -193,37 +193,37 @@ def detect(old_values, time_limit=TIME_LIMIT):
                 setattr(detected, field_name, value)
             else:
                 setattr(detected, field_name, "none")
-                detected.messages.append(f"{key_names}: Dienst unter {value} nicht erreichbar; Vorschlag: \"none\".")
+                detected.messages.append(f"{key_names}: service at {value} not reachable; suggestion: \"none\".")
         else:
             setattr(detected, field_name, "none")
 
     detected.herdr = herdr_on_path()
     if not detected.server_is_local:
         detected.messages.append(
-            "Der Ollama-Server zeigt nicht auf diesen Rechner; der lokale Grafikspeicher "
-            "sagt darüber nichts aus und wird nicht als Grundlage genannt.")
+            "The Ollama server does not point to this machine; the local graphics memory "
+            "says nothing about it and is not used as a basis.")
     return detected
 
 
 # ---------------------------------------------------------------------------
-# TOML erzeugen
+# generate TOML
 # ---------------------------------------------------------------------------
 
 def _toml_value(value):
-    """TOML-Darstellung eines Werts. Strings als JSON-escaped basic string (gleiches Muster wie orch_config.py)."""
+    """TOML representation of a value. Strings as JSON-escaped basic string (same pattern as orch_config.py)."""
     if isinstance(value, str):
         return json.dumps(value, ensure_ascii=False)
     return str(value)
 
 
 def render_toml(values, profile, target):
-    """Text der Nutzer-config.toml: alle Schlüssel, deutscher Kommentar, Standardwerte auskommentiert."""
-    measured = "gemessen (Grafikkarte mit 24 GB)" if profile == "mittel" else "nicht gemessen"
+    """Text of the user config.toml: all keys, English comment, default values commented out."""
+    measured = "measured (graphics card with 24 GB)" if profile == "mittel" else "not measured"
     header = [
-        "# Orchestra — Nutzer-Konfiguration.",
-        f"# Erzeugt von `orchestra init` am {datetime.date.today().isoformat()} "
-        f"(Profil: {profile}, Kontext {target} — {measured}).",
-        "# Aktiv gesetzte Werte weichen vom Standard ab; Standardwerte stehen auskommentiert da.",
+        "# Orchestra — user configuration.",
+        f"# Generated by `orchestra init` on {datetime.date.today().isoformat()} "
+        f"(profile: {profile}, context {target} — {measured}).",
+        "# Values set actively differ from the default; defaults are listed commented out.",
     ]
     lines = list(header)
     section = None
@@ -245,15 +245,15 @@ def render_toml(values, profile, target):
 
 
 def write_config(path, text):
-    """Text nach pfad schreiben; die bisherige Datei bleibt als .bak-<n> liegen, ohne ältere zu überschreiben.
+    """Write text to path; the previous file is kept as .bak-<n>, without overwriting older ones.
 
-    Rückgabe: Pfad der Sicherung oder None (Datei neu angelegt oder Inhalt unverändert).
+    Returns: path of the backup or None (file newly created or content unchanged).
     """
     backup = None
     if os.path.exists(path):
         with open(path, encoding="utf-8") as fh:
             if fh.read() == text:
-                return None  # nichts zu tun
+                return None  # nothing to do
         n = 1
         while os.path.exists(f"{path}.bak-{n}"):
             n += 1
@@ -268,31 +268,31 @@ def write_config(path, text):
 
 
 # ---------------------------------------------------------------------------
-# Kommandozeile
+# command line
 # ---------------------------------------------------------------------------
 
 def _use():
     usage = [
         "usage: orchestra init [--yes] [--profil klein|mittel|groß]",
         "",
-        "Schreibt die Nutzer-Konfiguration (Pfad: nutzer_config_pfad(), meist",
-        "~/.config/orchestra/config.toml) und fragt höchstens fünf Dinge mit Vorschlag:",
-        "Ollama-Adresse, Worker-Modell, Memory-Adresse oder none, Such-Adresse oder none,",
-        "Betriebsart. Enter übernimmt immer den vorgeschlagenen Wert.",
+        "Writes the user configuration (path: user_config_path(), usually",
+        "~/.config/orchestra/config.toml) and asks at most five things with a suggestion:",
+        "Ollama address, worker model, memory address or none, search address or none,",
+        "mode. Enter always accepts the suggested value.",
         "",
-        "  --yes                 keine Fragen, alle Vorschläge übernehmen (auch ohne Terminal)",
-        "  --profil klein        Kontext 32768 — nicht gemessen",
-        "            mittel      Kontext 65536 — gemessen (Grafikkarte mit 24 GB) [Standard]",
-        "            groß        Kontext 131072 — nicht gemessen",
+        "  --yes                 no questions, accept all suggestions (also without a terminal)",
+        "  --profil klein        context 32768 — not measured",
+        "            mittel      context 65536 — measured (graphics card with 24 GB) [default]",
+        "            groß        context 131072 — not measured",
         "",
-        "Ohne Terminal werden keine Fragen gestellt; eine vorhandene config.toml wird",
-        "nur mit --yes ersetzt (Sicherung als .bak-<n>).",
+        "Without a terminal no questions are asked; an existing config.toml is only",
+        "replaced with --yes (backup as .bak-<n>).",
     ]
     print("\n".join(usage), file=sys.stderr)
 
 
 def _parse(argv):
-    """Kommandozeile auswerten. Rückgabe (yes, profil); ValueError bei unbekannten Argumenten."""
+    """Parse the command line. Returns (yes, profile); ValueError for unknown arguments."""
     yes = False
     profile = "mittel"
     i = 0
@@ -303,41 +303,41 @@ def _parse(argv):
         elif arg == "--profil":
             i += 1
             if i >= len(argv):
-                raise ValueError("--profil erwartet einen Wert (klein|mittel|groß)")
+                raise ValueError("--profil expects a value (klein|mittel|groß)")
             profile = PROFILE_ALIAS.get(argv[i])
             if profile is None:
-                raise ValueError(f"unbekanntes Profil {argv[i]!r}; erlaubt: klein, mittel, groß")
+                raise ValueError(f"unknown profile {argv[i]!r}; allowed: klein, mittel, groß")
         elif arg.startswith("--profil="):
             profile = PROFILE_ALIAS.get(arg[len("--profil="):])
             if profile is None:
-                raise ValueError(f"unbekanntes Profil {arg[len('--profil='):]!r}; erlaubt: klein, mittel, groß")
+                raise ValueError(f"unknown profile {arg[len('--profil='):]!r}; allowed: klein, mittel, groß")
         elif arg in ("--hilfe", "--help", "-h"):
             raise SystemExit(0)
         else:
-            raise ValueError(f"unbekanntes Argument {arg!r}")
+            raise ValueError(f"unknown argument {arg!r}")
         i += 1
     return yes, profile
 
 
 def _ask_suggestion(text, suggestion):
-    """Eine Frage mit Vorschlag stellen; Enter/leere Antwort übernimmt den Vorschlag."""
-    answer = read_input(f"{text} [Vorschlag: {suggestion}]: ")
+    """Ask one question with a suggestion; Enter/empty answer accepts the suggestion."""
+    answer = read_input(f"{text} [suggestion: {suggestion}]: ")
     return suggestion if answer is None else answer
 
 
 def _check_address_input(answer, suggestion, allow_none=False):
-    """Eingabe prüfen: gültig übernehmen, sonst mit Hinweis den Vorschlag nehmen."""
+    """Check input: accept it if valid, otherwise take the suggestion with a note."""
     if answer is None:
         return suggestion
     ok = answer.startswith(("http://", "https://")) or (allow_none and answer == "none")
     if ok:
         return answer
-    print(f"Hinweis: {answer!r} ist keine gültige Adresse; Vorschlag {suggestion!r} übernommen.", file=sys.stderr)
+    print(f"Note: {answer!r} is not a valid address; suggestion {suggestion!r} accepted.", file=sys.stderr)
     return suggestion
 
 
 def main(argv=None, env=None):
-    """Kommandozeile: orchestra init [--yes] [--profil klein|mittel|groß]. Rückgabe: Exit-Code."""
+    """Command line: orchestra init [--yes] [--profil klein|mittel|groß]. Returns: exit code."""
     argv = sys.argv[1:] if argv is None else list(argv)
     env = os.environ if env is None else env
     try:
@@ -353,7 +353,7 @@ def main(argv=None, env=None):
     try:
         return _setup(yes, profile, env)
     except KeyboardInterrupt:
-        print("Abgebrochen — nichts geändert.", file=sys.stderr)
+        print("Aborted — nothing changed.", file=sys.stderr)
         return 130
 
 
@@ -362,58 +362,58 @@ def _setup(yes, profile, env):
     old = load_config(project=None, env=env)
     question_list = is_tty() and not yes
 
-    # Vorhandene Datei ersetzen? Vorher fragen, damit bei „Nein" keine Frage gestellt wird.
-    # Im Terminal nachfragen (Vorgabe nein), ohne Terminal nur mit --yes.
+    # Replace an existing file? Ask first, so that a "no" avoids asking further questions.
+    # Ask at the terminal (default no), without a terminal only with --yes.
     path = user_config_path(env)
     if os.path.exists(path):
         if not yes:
             if not is_tty():
-                print(f"ERROR: {path} existiert bereits; ersetzen nur mit --yes.", file=sys.stderr)
+                print(f"ERROR: {path} already exists; replace only with --yes.", file=sys.stderr)
                 return 1
-            answer = read_input(f"{path} existiert bereits. Ersetzen? [Nein/ja]: ")
-            if answer is None or answer.lower() not in ("j", "ja", "yes", "y"):
-                print("Unverändert gelassen — nichts geschrieben.")
+            answer = read_input(f"{path} already exists. Replace? [no/yes]: ")
+            if answer is None or answer.lower() not in ("y", "yes"):
+                print("Left unchanged — nothing written.")
                 return 0
 
-    # Ollama-Adresse zuerst: Modelle und Kontext müssen vom gewählten Server kommen.
+    # Ollama address first: models and context must come from the chosen server.
     if question_list:
         so_far = old.values["services.ollama"]
-        old.values["services.ollama"] = _check_address_input(_ask_suggestion("Ollama-Adresse", so_far), so_far)
+        old.values["services.ollama"] = _check_address_input(_ask_suggestion("Ollama address", so_far), so_far)
 
     detected = detect(old.values)
 
-    # Erkennung zusammenfassen
+    # Summarize detection
     if detected.ollama_reachable:
-        print(f"Ollama erreichbar unter {detected.ollama_base}; Modelle: {', '.join(detected.model_names) or '(keine)'}.")
+        print(f"Ollama reachable at {detected.ollama_base}; models: {', '.join(detected.model_names) or '(none)'}.")
     for message in detected.messages:
-        print(f"Hinweis: {message}")
+        print(f"Note: {message}")
     if detected.server_is_local:
         graphics = f"{detected.graphics_mib} MiB" if detected.graphics_mib is not None else "unknown"
-        print(f"Grafikspeicher (dieser Rechner): {graphics}.")
-    print(f"Herdr im PATH: {'ja' if detected.herdr else 'nein'}.")
-    measured = "gemessen (Grafikkarte mit 24 GB)" if profile == "mittel" else "nicht gemessen"
-    print(f"Profil {profile}: Kontext {target} — {measured}.")
+        print(f"Graphics memory (this machine): {graphics}.")
+    print(f"Herdr in PATH: {'yes' if detected.herdr else 'no'}.")
+    measured = "measured (graphics card with 24 GB)" if profile == "mittel" else "not measured"
+    print(f"Profile {profile}: context {target} — {measured}.")
 
-    # Worker-Modell und Kontext bestimmen
-    model = old.values["workers.model"]  # bisheriges Modell als Vorschlag/Fallback
+    # Determine worker model and context
+    model = old.values["workers.model"]  # previous model as suggestion/fallback
     context = target
     if detected.ollama_reachable:
         matching = [name for name, ctx in detected.variants if ctx == target]
         if not matching:
             _report_no_variant(detected, profile, target, old.values)
             return 1
-        if model.removeprefix("ollama/") not in matching:   # ein passendes bisheriges Modell behalten
+        if model.removeprefix("ollama/") not in matching:   # keep a fitting previous model
             model = f"ollama/{matching[0]}"
         suggestion_model = model
     else:
         suggestion_model = model
-        print("Ollama nicht erreichbar: bisheriges Modell wird behalten; num_ctx der Variante "
-              "konnte nicht geprüft werden.")
+        print("Ollama not reachable: keeping the previous model; num_ctx of the variant "
+              "could not be checked.")
 
-    # Worker-Modell: wenn der Nutzer ein Modell tippt, dessen num_ctx != Profil-Kontext,
-    # wird der Kontext an die Variante angepasst (Invarianten der erzeugten Datei wahren).
+    # Worker model: if the user types a model whose num_ctx != profile context,
+    # the context is adjusted to the variant (to keep the invariants of the generated file).
     if question_list:
-        user_input = _ask_suggestion("Modell der Worker (ollama/<name>)", suggestion_model)
+        user_input = _ask_suggestion("Model of the workers (ollama/<name>)", suggestion_model)
         if user_input:
             model = user_input if "/" in user_input else f"ollama/{user_input}"
             if detected.ollama_reachable and model.startswith("ollama/"):
@@ -421,33 +421,33 @@ def _setup(yes, profile, env):
                 ctx = _num_ctx_from_variant(detected, short)
                 if ctx is not None and ctx != target:
                     context = ctx
-                    print(f"Hinweis: Kontext auf num_ctx={ctx} der Variante {short!r} angepasst.")
+                    print(f"Note: context adjusted to num_ctx={ctx} of variant {short!r}.")
     workers_model_final = model
 
-    # Memory und Suche
+    # Memory and search
     memory = detected.memory_suggestion
     search_url = detected.search_suggestion
     if question_list:
-        memory = _check_address_input(_ask_suggestion('Memory-Adresse oder "none"', memory), memory, allow_none=True)
-        search_url = _check_address_input(_ask_suggestion('Such-Adresse oder "none"', search_url), search_url, allow_none=True)
+        memory = _check_address_input(_ask_suggestion('Memory address or "none"', memory), memory, allow_none=True)
+        search_url = _check_address_input(_ask_suggestion('Search address or "none"', search_url), search_url, allow_none=True)
 
-    # Betriebsart
+    # Mode
     mode = old.values["master.mode"]
     if not (isinstance(mode, str) and mode in MODES):
         mode = "ausgewogen"
     if question_list:
         options = ", ".join(f"{m} ({MODE_EXPLANATIONS[m]})" for m in MODES)
-        user_input = _ask_suggestion(f"Betriebsart — {options}", mode)
+        user_input = _ask_suggestion(f"Mode — {options}", mode)
         if user_input in MODES:
             mode = user_input
         elif user_input is not None:
-            print(f"Hinweis: {user_input!r} ist keine Betriebsart ({', '.join(MODES)}); Vorschlag {mode!r} übernommen.",
+            print(f"Note: {user_input!r} is not a mode ({', '.join(MODES)}); suggestion {mode!r} accepted.",
                   file=sys.stderr)
 
-    # ui.herdr: "none" nur als aktive Abweichung, wenn Herdr nicht im PATH ist.
+    # ui.herdr: "none" only as an active deviation when Herdr is not in the PATH.
     herdr = "none" if not detected.herdr else "auto"
 
-    # Eigene Einstellungen aus config.toml und orchestra.env bleiben, soweit die Einrichtung sie nicht neu bestimmt.
+    # Own settings from config.toml and orchestra.env stay, as far as the setup does not redetermine them.
     values = {name: old.values[name] if old.origin[name] in (USER_CONFIG, ENV_FILE) else sch.default
              for name, sch in SCHEMA.items()}
     values.update({
@@ -463,26 +463,26 @@ def _setup(yes, profile, env):
     text = render_toml(values, profile, target)
     backup = write_config(path, text)
 
-    # Erzeugte Datei muss von konfig.lade() ohne Fehler lesbar sein.
+    # The generated file must be readable by load_config() without errors.
     after_mtime = load_config(project=None, env=env)
     errors = [m["text"] for m in after_mtime.errors]
     if errors:
         for error_text in errors:
             print(f"ERROR: {error_text}", file=sys.stderr)
-        print(f"{path} wurde geschrieben, ist aber fehlerhaft — siehe oben.", file=sys.stderr)
+        print(f"{path} was written, but is faulty — see above.", file=sys.stderr)
         return 1
 
-    print(f"Konfiguration geschrieben: {path}")
+    print(f"Configuration written: {path}")
     if backup:
-        print(f"Vorherige Fassung gesichert als: {backup}")
-    print("Nächste Schritte:")
+        print(f"Previous version saved as: {backup}")
+    print("Next steps:")
     print("  orchestra config check")
     print("  orchestra config apply")
     return 0
 
 
 def _num_ctx_from_variant(detected, short):
-    """num_ctx einer Modellvariante aus der Erkennung; None, wenn unbekannt/nicht auf dem Server."""
+    """num_ctx of a model variant from detection; None if unknown/not on the server."""
     for name, ctx in detected.variants:
         if name == short or (":" not in short and name == f"{short}:latest"):
             return ctx
@@ -490,18 +490,18 @@ def _num_ctx_from_variant(detected, short):
 
 
 def _report_no_variant(detected, profile, target, old_values):
-    """Abbrechen, wenn es für das Profil keine Variante mit passendem num_ctx gibt; Befehl nennen."""
+    """Abort when there is no variant with a fitting num_ctx for the profile; name the command."""
     base_dir = str(old_values.get("workers.model") or "qwen4:latest")
     if base_dir.startswith("ollama/"):
         base_dir = base_dir[len("ollama/"):]
     base_without_tag = base_dir.split(":")[0]
     new = f"{base_without_tag}-ctx{target}"
-    print(f"ERROR: Auf {detected.ollama_base} gibt es keine Variante mit num_ctx={target} "
-          f"(Profil {profile}); nichts geschrieben.", file=sys.stderr)
-    print("So legst du eine an:", file=sys.stderr)
+    print(f"ERROR: {detected.ollama_base} has no variant with num_ctx={target} "
+          f"(profile {profile}); nothing written.", file=sys.stderr)
+    print("Create one like this:", file=sys.stderr)
     print(f"  printf 'FROM {base_dir}\\nPARAMETER num_ctx {target}\\n' > Modelfile "
           f"&& ollama create {new} -f Modelfile", file=sys.stderr)
-    print(f"Danach orchestra init erneut aufrufen; die neue Variante {new!r} steht dann als Vorschlag bereit.",
+    print(f"Then run orchestra init again; the new variant {new!r} will be available as a suggestion.",
           file=sys.stderr)
 
 

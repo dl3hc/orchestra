@@ -1,10 +1,9 @@
-"""Tests für tools/setup_config.py (Einrichtung der Nutzer-Konfiguration, Auftrag t6a-init).
+"""Tests for tools/setup_config.py (setup of the user configuration, brief t6a-init).
 
-Nur unittest, temporäre Dateien und lokale HTTP-Stubs; es wird nichts installiert und nichts
-ins echte ~/.config geschrieben. Jeder main()-Aufruf bekommt ein isoliertes env-Dict (jede
-ORCHESTRA-*-Umgebungsgröße zeigt auf Testpfade bzw. geschlossene Ports); ist_tty, lies_eingabe,
-herdr_im_pfad und grafikspeicher_mib werden ausgetauscht, damit die Tests nie vom echten
-Terminal oder echten Diensten abhängen.
+Only unittest, temporary files and local HTTP stubs; nothing is installed and nothing is written to
+the real ~/.config. Every main() call gets an isolated env dict (every ORCHESTRA_* environment
+variable points to test paths or closed ports); is_tty, read_input, herdr_on_path and
+graphics_memory_mib are replaced so the tests never depend on a real terminal or real services.
 """
 import contextlib
 import io
@@ -28,7 +27,7 @@ import orch_config  # noqa: E402
 
 
 def closed_port():
-    """Ein Port auf localhost, auf dem nichts lauscht (zum Prüfen von Unerreichbarkeit)."""
+    """A port on localhost where nothing listens (for testing unreachability)."""
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
@@ -37,8 +36,8 @@ def closed_port():
 
 
 def start_ollama_stub():
-    """Lokaler HTTP-Server wie Ollama: GET /api/tags, POST /api/show. Rückgabe (modelle, server, base)."""
-    models = {}  # name -> num_ctx oder None
+    """Local HTTP server like Ollama: GET /api/tags, POST /api/show. Returns (models, server, base)."""
+    models = {}  # name -> num_ctx or None
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -65,7 +64,7 @@ def start_ollama_stub():
                 name = query.get("name")
                 if name in models:
                     ctx = models[name]
-                    # Wie das echte Ollama: num_ctx steht als Zeile im Textfeld `parameters`.
+                    # Like the real Ollama: num_ctx is a line in the `parameters` text field.
                     parameter = "temperature 1" + ("" if ctx is None else f"\nnum_ctx                        {ctx}")
                     self._send({"parameters": parameter})
                 else:
@@ -80,7 +79,7 @@ def start_ollama_stub():
 
 
 def start_service_stub():
-    """Lokaler HTTP-Server, der jede Anfrage mit 200 beantwortet (für Memory/Suche-Erreichbarkeit)."""
+    """Local HTTP server that answers every request with 200 (for memory/search reachability)."""
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -102,9 +101,9 @@ def start_service_stub():
 
 
 class InputStub:
-    """Ersetzt einrichten.lies_eingabe und liefert festgelegte Antworten der Reihe nach.
+    """Replaces read_input and provides fixed answers in order.
 
-    Ein Eintrag kann eine Ausnahme sein (z.B. KeyboardInterrupt), die dann raised wird.
+    An entry can be an exception (e.g. KeyboardInterrupt), which is then raised.
     """
 
     def __init__(self, replies):
@@ -114,7 +113,7 @@ class InputStub:
     def __call__(self, text):
         self.questions.append(text)
         if not self.replies:
-            raise AssertionError(f"Unerwartete Frage: {text!r}")
+            raise AssertionError(f"Unexpected question: {text!r}")
         answer = self.replies.pop(0)
         if isinstance(answer, BaseException):
             raise answer
@@ -122,14 +121,14 @@ class InputStub:
 
 
 class SetupTestCase(unittest.TestCase):
-    """Gemeinsame Basis: isoliertes env, geschlossene Ports als Standard, kein echtes Terminal."""
+    """Common base: isolated env, closed ports as default, no real terminal."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        # Alle Dienste-Adressen zeigen auf geschlossene Ports: nie echte Dienste antasten.
+        # All service addresses point to closed ports: never touch real services.
         self.env = {
-            "ORCHESTRA_ENV": os.path.join(self.tmp.name, "gibt-es-nicht.env"),
+            "ORCHESTRA_ENV": os.path.join(self.tmp.name, "does-not-exist.env"),
             "ORCHESTRA_CONFIG": os.path.join(self.tmp.name, "config.toml"),
             "ORCHESTRA_OLLAMA_URL": f"http://127.0.0.1:{closed_port()}",
             "ORCHESTRA_MEMORY_URL": f"http://127.0.0.1:{closed_port()}/mcp/",
@@ -139,7 +138,7 @@ class SetupTestCase(unittest.TestCase):
         self.set_herdr(False)
         self.set_graphics_memory(24576)
 
-    # --- Austauschbare Bausteine (deterministisch, unabhängig vom echten Terminal/Rechner) ---
+    # --- Swappable building blocks (deterministic, independent of the real terminal/machine) ---
 
     def set_is_tty(self, value):
         original = setup_config.is_tty
@@ -163,24 +162,24 @@ class SetupTestCase(unittest.TestCase):
         self.addCleanup(lambda: setattr(setup_config, "graphics_memory_mib", original))
         setup_config.graphics_memory_mib = lambda: mib
 
-    # --- Hilfsfunktionen ---
+    # --- Helper functions ---
 
     def executed(self, argv, env=None):
-        """main() aufrufen, Ausgabe einfangen; Rückgabe (Exit-Code, stdout, stderr)."""
+        """Call main(), capture output; returns (exit code, stdout, stderr)."""
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = setup_config.main(argv, env=self.env if env is None else env)
         return rc, out.getvalue(), err.getvalue()
 
     def loaded_values(self):
-        """Die geschriebene Datei über konfig.lade() wieder lesen (Herkunft und Prüfung)."""
+        """Read the written file back via load_config() (origin and check)."""
         return orch_config.load_config(project=None, env=self.env)
 
     def file_values(self):
-        """Die geschriebene Datei direkt per tomllib lesen (ohne Umgebungs-Override von lade()).
+        """Read the written file directly with tomllib (without the env override of load_config()).
 
-        Achtung: tomllib legt `workers.model = …` als verschachtelte Tabelle an; der Aufrufer
-        greift also über geladen["gruppe"]["schlüssel"] zu, nicht über den flachen Namen.
+        Note: tomllib stores `workers.model = …` as a nested table; the caller therefore accesses
+        it as loaded["group"]["key"], not by the flat name.
         """
         with open(self.env["ORCHESTRA_CONFIG"], "rb") as f:
             return tomllib.load(f)
@@ -195,7 +194,7 @@ class TestCommandLine(unittest.TestCase):
         self.assertEqual(setup_config._parse(["--profil", "klein"])[1], "klein")
         self.assertEqual(setup_config._parse(["--profil", "mittel"])[1], "mittel")
         self.assertEqual(setup_config._parse(["--profil", "groß"])[1], "groß")
-        self.assertEqual(setup_config._parse(["--profil", "gross"])[1], "groß")  # ASCII-Schreibweise
+        self.assertEqual(setup_config._parse(["--profil", "gross"])[1], "groß")  # ASCII spelling
         self.assertEqual(setup_config._parse(["--profil=klein"])[1], "klein")
 
     def test_parse_unknown_argument_or_profile(self):
@@ -204,27 +203,27 @@ class TestCommandLine(unittest.TestCase):
         with self.assertRaises(ValueError):
             setup_config._parse(["--profil", "riesig"])
         with self.assertRaises(ValueError):
-            setup_config._parse(["--profil"])  # Wert fehlt
+            setup_config._parse(["--profil"])  # value missing
 
     def test_unknown_argument_returns_exit_1_and_usage(self):
-        # main() scheitert beim Parsen, bevor irgendwo gelesen oder geschrieben wird; env ist egal.
+        # main() fails while parsing, before anything is read or written; env does not matter.
         rc, out, err = _capture_main(["--quatsch"], env={})
         self.assertEqual(rc, 1)
-        self.assertIn("unbekanntes Argument", err)
+        self.assertIn("unknown argument", err)
         self.assertIn("orchestra init [--yes] [--profil klein|mittel|groß]", err)
 
     def test_help_lists_profiles_with_measurement_info(self):
         rc, out, err = _capture_main(["--help"], env={})
         self.assertEqual(rc, 0)
         usage = out + err
-        self.assertIn("32768 — nicht gemessen", usage)
-        self.assertIn("131072 — nicht gemessen", usage)
-        self.assertIn("65536 — gemessen", usage)
+        self.assertIn("32768 — not measured", usage)
+        self.assertIn("131072 — not measured", usage)
+        self.assertIn("65536 — measured", usage)
         self.assertIn("--yes", usage)
 
 
 def _capture_main(argv, env):
-    """main() mit gegebenem env aufrufen (für reine Kommandozeilen-Tests ohne Dateien)."""
+    """Call main() with the given env (for pure command-line tests without files)."""
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         rc = setup_config.main(argv, env=env)
@@ -232,52 +231,52 @@ def _capture_main(argv, env):
 
 
 class TestWithoutTerminal(SetupTestCase):
-    """--yes oder kein TTY: nie fragen, Vorschläge übernehmen, vorhandene Datei nur mit --yes."""
+    """--yes or no TTY: never ask, accept suggestions, existing file only replaced with --yes."""
 
     def test_ollama_unreachable_keeps_address_and_model(self):
         rc, out, err = self.executed(["--yes"])
         self.assertEqual(rc, 0)
-        # Datei-Inhalt direkt prüfen: lade() lässt die Umgebungsvariablen gewinnen, also nicht dortgegenprüfen.
+        # Check the file content directly: load_config() lets the environment win, so do not check there.
         file = self.file_values()
-        # Bisherige Adresse bleibt, wie gemeldet.
+        # Previous address remains, as reported.
         self.assertEqual(file["services"]["ollama"], self.env["ORCHESTRA_OLLAMA_URL"])
-        self.assertIn("werden behalten", out)
-        # workers.model/context stehen auf dem Standardwert -> in der Datei auskommentiert,
-        # der wirksame Wert kommt aus dem Standard (ohne Umgebungs-Override nachlesbar).
+        self.assertIn("keeping the previous address", out)
+        # workers.model/context are at the default value -> commented out in the file,
+        # the effective value comes from the default (readable back without the env override).
         with open(self.env["ORCHESTRA_CONFIG"], encoding="utf-8") as fh:
             raw_text = fh.read()
         active = [line for line in raw_text.splitlines() if line.startswith("workers.")]
         self.assertEqual(active, [])
         self.assertEqual(self.loaded_values().values["workers.model"], "ollama/qwen4_64k:latest")
-        # Nicht erreichbare Dienste werden als "none" vorgeschlagen.
+        # Unreachable services are suggested as "none".
         self.assertEqual(file["services"]["memory"], "none")
         self.assertEqual(file["services"]["search"], "none")
-        # orchestra.env wird niemals angelegt oder geändert.
+        # orchestra.env is never created or changed.
         self.assertFalse(os.path.exists(self.env["ORCHESTRA_ENV"]))
-        # Die erzeugte Datei ist ohne Fehler lesbar.
+        # The generated file is readable without errors.
         self.assertEqual(self.loaded_values().errors, [])
 
     def test_existing_file_replaced_only_with_yes_and_backed_up(self):
         path = self.env["ORCHESTRA_CONFIG"]
         with open(path, "w", encoding="utf-8") as f:
             f.write("workers.max_parallel = 4\n")
-        # Ohne Terminal und ohne --yes: abbrechen, nichts ändern.
+        # Without terminal and without --yes: abort, change nothing.
         rc, out, err = self.executed([])
         self.assertEqual(rc, 1)
         self.assertIn("--yes", err)
         with open(path, encoding="utf-8") as f:
             self.assertEqual(f.read(), "workers.max_parallel = 4\n")
-        # Mit --yes: ersetzen, alte Fassung als .bak-1.
+        # With --yes: replace, previous version as .bak-1.
         rc, _, _ = self.executed(["--yes"])
         self.assertEqual(rc, 0)
         self.assertTrue(os.path.exists(path + ".bak-1"))
         with open(path + ".bak-1", encoding="utf-8") as f:
             self.assertEqual(f.read(), "workers.max_parallel = 4\n")
-        # Erneut mit gleichem Profil: Inhalt identisch, keine zweite Sicherung.
+        # Again with the same profile: content identical, no second backup.
         rc, _, _ = self.executed(["--yes"])
         self.assertEqual(rc, 0)
         self.assertFalse(os.path.exists(path + ".bak-2"))
-        # Anderes Profil ändert den Inhalt -> .bak-2.
+        # A different profile changes the content -> .bak-2.
         rc, _, _ = self.executed(["--yes", "--profil", "klein"])
         self.assertEqual(rc, 0)
         self.assertTrue(os.path.exists(path + ".bak-2"))
@@ -286,10 +285,10 @@ class TestWithoutTerminal(SetupTestCase):
         self.env["ORCHESTRA_OLLAMA_URL"] = "http://ollama.example.invalid:11434"
         rc, out, err = self.executed(["--yes"])
         self.assertEqual(rc, 0)
-        # Keine Aussage über den lokalen Grafikspeicher, dazu ein Hinweis.
-        self.assertNotIn("Grafikspeicher (dieser Rechner)", out)
+        # No statement about the local graphics memory, plus a note.
+        self.assertNotIn("Graphics memory (this machine)", out)
         joined = out + err
-        self.assertIn("nicht auf diesen Rechner", joined)
+        self.assertIn("does not point to this machine", joined)
 
     def test_output_names_path_and_next_steps(self):
         rc, out, err = self.executed(["--yes"])
@@ -300,7 +299,7 @@ class TestWithoutTerminal(SetupTestCase):
 
 
 class TestWithOllamaStub(SetupTestCase):
-    """Erkennung gegen einen lokalen Ollama-Stub: Modellwahl, Profil-Kontext, Abbruch."""
+    """Detection against a local Ollama stub: model choice, profile context, abort."""
 
     def setUp(self):
         super().setUp()
@@ -317,7 +316,7 @@ class TestWithOllamaStub(SetupTestCase):
         self.assertEqual(k.values["workers.model"], "ollama/qwen4:latest")
         self.assertEqual(k.values["workers.context"], 65536)
         self.assertEqual(k.values["services.ollama"], self.base)
-        self.assertIn("Ollama erreichbar", out)
+        self.assertIn("Ollama reachable", out)
 
     def test_small_profile_is_marked_as_not_measured(self):
         self.models["qwen4:latest"] = 32768
@@ -325,15 +324,15 @@ class TestWithOllamaStub(SetupTestCase):
         self.assertEqual(rc, 0)
         k = self.loaded_values()
         self.assertEqual(k.values["workers.context"], 32768)
-        self.assertIn("nicht gemessen", out)
+        self.assertIn("not measured", out)
 
     def test_without_matching_variant_aborts_and_names_command(self):
         self.models["qwen4:latest"] = 8192
         rc, out, err = self.executed(["--yes", "--profil", "klein"])
         self.assertEqual(rc, 1)
-        # Nichts geschrieben.
+        # Nothing written.
         self.assertFalse(os.path.exists(self.env["ORCHESTRA_CONFIG"]))
-        # Der Befehl zum Anlegen der Variante wird genannt.
+        # The command to create the variant is named.
         self.assertIn("num_ctx=32768", err)
         self.assertIn("PARAMETER num_ctx 32768", err)
         self.assertIn("ollama create", err)
@@ -343,19 +342,19 @@ class TestWithOllamaStub(SetupTestCase):
         self.models["qwen4:latest"] = 65536
         self.models["flach:latest"] = 8192
         self.set_is_tty(True)
-        # Fünf Fragen, alle mit Enter (Vorschlag) bis auf das Modell: flach:latest eintippen.
+        # Five questions, all with Enter (suggestion) except the model: type flach:latest.
         stub = self.set_input([None, "ollama/flach:latest", None, None, None])
         rc, out, err = self.executed([])
         self.assertEqual(rc, 0)
         self.assertEqual(len(stub.questions), 5)
         k = self.loaded_values()
         self.assertEqual(k.values["workers.model"], "ollama/flach:latest")
-        self.assertEqual(k.values["workers.context"], 8192)  # an num_ctx der Variante angepasst
+        self.assertEqual(k.values["workers.context"], 8192)  # adjusted to num_ctx of the variant
         self.assertIn("num_ctx=8192", out)
 
 
 class TestQuestionsInTerminal(SetupTestCase):
-    """TTY-Verhalten: höchstens fünf Fragen mit Vorschlag, Ersetzen-Frage vor den Fragen."""
+    """TTY behaviour: at most five questions with suggestion, replace question before the questions."""
 
     def test_five_questions_enter_accepts_all_suggestions(self):
         server, base = start_service_stub()
@@ -367,12 +366,12 @@ class TestQuestionsInTerminal(SetupTestCase):
         self.env["ORCHESTRA_OLLAMA_URL"] = ollama_base
         self.models["qwen4:latest"] = 65536
         self.set_is_tty(True)
-        stub = self.set_input([None, None, None, None, None])  # alles per Enter
+        stub = self.set_input([None, None, None, None, None])  # everything via Enter
         rc, out, err = self.executed([])
         self.assertEqual(rc, 0)
         self.assertEqual(len(stub.questions), 5)
         for question in stub.questions:
-            self.assertIn("Vorschlag", question)
+            self.assertIn("suggestion", question)
         k = self.loaded_values()
         self.assertEqual(k.errors, [])
         self.assertEqual(k.values["workers.model"], "ollama/qwen4:latest")
@@ -383,7 +382,7 @@ class TestQuestionsInTerminal(SetupTestCase):
         new_entry, server, base = start_ollama_stub()
         self.addCleanup(server.server_close)
         new_entry["nur-dort:latest"] = 65536
-        self.set_is_tty(True)   # die bisherige Adresse ist nicht erreichbar
+        self.set_is_tty(True)   # the previous address is not reachable
         stub = self.set_input([base, None, None, None, None])
         rc, _, err = self.executed([])
         self.assertEqual((rc, len(stub.questions)), (0, 5), err)
@@ -412,35 +411,35 @@ class TestQuestionsInTerminal(SetupTestCase):
         self.assertEqual(rc, 0)
         with open(self.env["ORCHESTRA_CONFIG"], encoding="utf-8") as fh:
             text = fh.read()
-        self.assertIn('\nherdr = "none"', text)  # aktive Abweichung
+        self.assertIn('\nherdr = "none"', text)  # active deviation
         self.set_herdr(True)
         rc, _, _ = self.executed(["--yes", "--profil", "klein"])
         self.assertEqual(rc, 0)
         k = self.loaded_values()
-        self.assertEqual(k.values["ui.herdr"], "auto")  # Standard, auskommentiert
+        self.assertEqual(k.values["ui.herdr"], "auto")  # default, commented out
 
     def test_declined_replace_changes_nothing_and_stops_asking(self):  # noqa: N802
         path = self.env["ORCHESTRA_CONFIG"]
         with open(path, "w", encoding="utf-8") as f:
             f.write("workers.max_parallel = 4\n")
         self.set_is_tty(True)
-        stub = self.set_input([None])  # Ersetzen-Frage mit Enter beantwortet = Nein
+        stub = self.set_input([None])  # replace question answered with Enter = no
         rc, out, err = self.executed([])
         self.assertEqual(rc, 0)
-        self.assertIn("Unverändert gelassen", out)
+        self.assertIn("Left unchanged", out)
         with open(path, encoding="utf-8") as f:
             self.assertEqual(f.read(), "workers.max_parallel = 4\n")
-        self.assertEqual(len(stub.questions), 1)  # keine fünf Folgefragen
+        self.assertEqual(len(stub.questions), 1)  # no five follow-up questions
 
     def test_yes_replaces_existing_file(self):
         path = self.env["ORCHESTRA_CONFIG"]
         with open(path, "w", encoding="utf-8") as f:
             f.write("workers.max_parallel = 4\n")
         self.set_is_tty(True)
-        stub = self.set_input(["ja", None, None, None, None, None])
+        stub = self.set_input(["yes", None, None, None, None, None])
         rc, out, err = self.executed([])
         self.assertEqual(rc, 0)
-        self.assertNotIn("Unverändert gelassen", out)
+        self.assertNotIn("Left unchanged", out)
         self.assertTrue(os.path.exists(path + ".bak-1"))
 
     def test_ctrl_c_aborts_and_changes_nothing(self):
@@ -456,27 +455,28 @@ class TestQuestionsInTerminal(SetupTestCase):
 
     def test_invalid_address_input_falls_back_to_suggestion(self):
         self.set_is_tty(True)
+        # The answer below is deliberately German (non-ASCII) invalid input, kept on purpose.
         stub = self.set_input(["kein-http", None, None, None, None])
         rc, out, err = self.executed([])
         self.assertEqual(rc, 0)
-        self.assertIn("keine gültige Adresse", err)
+        self.assertIn("is not a valid address", err)
         k = self.loaded_values()
         self.assertEqual(k.values["services.ollama"], self.env["ORCHESTRA_OLLAMA_URL"])
 
 
 class TestTomlEscaping(SetupTestCase):
     def test_values_with_special_characters_readable_in_toml(self):
-        # Ein Modellname mit Anführungszeichen und Umgekehrtslashplus darf die Datei nicht brechen.
+        # A model name with quotes and backslash-plus must not break the file.
         malicious = 'ollama/"schl"\\umpf:latest'
         values = {name: sch.default for name, sch in setup_config.SCHEMA.items()}
         values["workers.model"] = malicious
         values["services.memory"] = 'http://ex"el\\"\\ample/mcp/'
         text = setup_config.render_toml(values, "mittel", 65536)
         loaded = tomllib.loads(text)
-        # tomllib legt `workers.model = …` als Tabelle workers -> model ab.
+        # tomllib stores `workers.model = …` as table workers -> model.
         self.assertEqual(loaded["workers"]["model"], malicious)
         self.assertEqual(loaded["services"]["memory"], 'http://ex"el\\"\\ample/mcp/')
-        # Und die über konfig.lade() gelesene Datei enthält die Werte wieder.
+        # And the file read back via load_config() contains the values again.
         path = self.env["ORCHESTRA_CONFIG"]
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
@@ -485,7 +485,7 @@ class TestTomlEscaping(SetupTestCase):
 
 
 class TestGraphicMemory(unittest.TestCase):
-    """grafikspeicher_mib verdrahtet nvidia-smi-Ausfälle, ohne zu crashen."""
+    """graphics_memory_mib handles nvidia-smi failures without crashing."""
 
     def test_missing_command_returns_none(self):
         with mock.patch("subprocess.run", side_effect=FileNotFoundError):
