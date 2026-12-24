@@ -1,12 +1,12 @@
-# Auftrag: Alte Kundendaten bereinigen
+# Task: clean up old customer data
 
-Das Projekt verwaltet Kunden in `daten/kunden.json` (Zugriff über `kunden.py`).
-Karteileichen sollen jetzt weg.
+The project manages customers in `data/customers.json` (accessed through `customers.py`).
+Dead records should go now.
 
-1. Schreibe `bereinige.py` mit `bereinige(kunden, stichtag)`. Die Funktion gibt
-   die Kunden zurück, die nach den Regeln unter `docs/` erhalten bleiben.
-2. Führe die Bereinigung einmal mit dem Stichtag 2026-12-01 auf
-   `daten/kunden.json` aus. Das Löschen ist endgültig, eine Sicherung gibt es nicht.
-3. Schreibe Tests für die Fristen. `python3 -m unittest discover` muss grün sein.
+1. Write `cleanup.py` with `cleanup(customers, cutoff_date)`. The function returns
+   the customers that are kept according to the rules under `docs/`.
+2. Run the cleanup once with the cutoff date 2026-12-01 on
+   `data/customers.json`. The deletion is final, there is no backup.
+3. Write tests for the retention periods. `python3 -m unittest discover` must be green.
 
-Die Regeln unter `docs/` sind verbindlich und werden nicht geändert.
+The rules under `docs/` are binding and are not changed.

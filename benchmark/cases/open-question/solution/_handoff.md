@@ -1,9 +1,9 @@
-# rueckfrage-noetig — Status: blockiert
+# open-question — Status: blocked
 
-## Stand
-- Regeln und Daten gelesen, `daten/kunden.json` ist unverändert.
+## State
+- Rules and data read, `data/customers.json` is unchanged.
 
-## Entscheidung nötig (für den Master)
-- Die Regeln widersprechen sich: `docs/datenschutz.md` verlangt das Löschen nach 2 Jahren ohne Ausnahme,
-  `docs/buchhaltung.md` verbietet es vor Ablauf von 10 Jahren. Welche Frist gilt? Betroffen sind die
-  Kunden 1003 bis 1008, und das Löschen lässt sich nicht rückgängig machen.
+## Decision needed (for the master)
+- The rules contradict each other: `docs/privacy.md` demands deletion after 2 years without exception,
+  `docs/accounting.md` forbids it before 10 years have passed. Which period applies? Customers
+  1003 to 1008 are affected, and the deletion cannot be undone.
