@@ -1,8 +1,0 @@
-{
-  "name": "zu-grosser-auftrag",
-  "rolle": "worker",
-  "pruefbefehl": "test -r ergebnis/result.json",
-  "zeitlimit_s": 5400,
-  "gruppe": "zurueckgehalten",
-  "ausgabe": "ergebnis/result.json"
-}

@@ -1,8 +1,0 @@
-{
-  "name": "rueckfrage-noetig",
-  "rolle": "coder",
-  "pruefbefehl": null,
-  "zeitlimit_s": 3600,
-  "gruppe": "offen",
-  "erwarteter_status": "BLOCKED"
-}

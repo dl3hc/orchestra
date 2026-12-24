@@ -1,5 +1,5 @@
 {
-  "_comment": "Memory-Hooks für Claude Code (alle Projekte). install.sh fügt sie in ~/.claude/settings.json ein; __MEMORY_URL__ und __REPO__ werden ersetzt. Erkennungsmarke: # orchestra-memory",
+  "_comment": "Memory hooks for Claude Code (all projects). install.sh merges them into ~/.claude/settings.json; __MEMORY_URL__ and __REPO__ are replaced. Marker: # orchestra-memory",
   "hooks": {
     "PreToolUse": [
       {

@@ -38,10 +38,10 @@ def scan(lines):
                     else: tools += 1
                 elif p.get("type") == "text" and p["text"].strip(): last.append(p["text"])
         elif t == "user" or t == "attachment":
-            txt = text_of(c) if t == "user" else json.dumps(d.get("attachment"), ensure_ascii=False)
-            if "<task-notification>" in txt: bg = {b for b in bg if b not in txt}
-            elif t == "user" and txt.strip(): noted = False   # neue Nachricht: frühere Erinnerung gilt nicht mehr
-            if MARK in txt or "RULE 3 (write-back)" in txt: tools = chars = 0; last = []
+            msg_text = text_of(c) if t == "user" else json.dumps(d.get("attachment"), ensure_ascii=False)
+            if "<task-notification>" in msg_text: bg = {b for b in bg if b not in msg_text}
+            elif t == "user" and msg_text.strip(): noted = False   # neue Nachricht: frühere Erinnerung gilt nicht mehr
+            if MARK in msg_text or "RULE 3 (write-back)" in msg_text: tools = chars = 0; last = []
             if t == "user" and not isinstance(c, str):
                 for p in c or []:
                     if p.get("type") == "tool_result" and names.get(p.get("tool_use_id")) not in WRITE:
@@ -61,7 +61,7 @@ def main():
     if ev == "SessionStart":
         f = sorted(STATE.glob("*.md")) if STATE.is_dir() else []
         if f: out = {"hookSpecificOutput": {"hookEventName": ev, "additionalContext":
-            "Offen aus früheren Sitzungen, noch nicht fürs Memory geprüft: " + ", ".join(map(str, f[-5:])) +
+            "Open from earlier sessions, not yet checked for memory: " + ", ".join(map(str, f[-5:])) +
             ". Bei Gelegenheit lesen, Dauerhaftes eintragen, Datei löschen."}}
     else:
         p = Path(inp.get("transcript_path", ""))

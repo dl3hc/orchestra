@@ -1,30 +1,30 @@
 onboarding = false
-# Herdr-Konfiguration für die Orchestrierung (wird nach ~/.config/herdr/config.toml verlinkt).
-# Vollständige Referenz: herdr --default-config   |   Neu laden: herdr server reload-config
+# Herdr configuration for the orchestration (linked to ~/.config/herdr/config.toml).
+# Full reference: herdr --default-config   |   Reload: herdr server reload-config
 
 [session]
-# Nach Neustart: Layout wiederherstellen und Claude/OpenCode-Sessions fortsetzen
+# After a restart: restore the layout and resume Claude/OpenCode sessions
 resume_agents_on_restore = true
 
 [ui.toast]
-# Benachrichtigen, wenn ein Agent fertig ist oder auf eine Eingabe wartet
+# Notify when an agent is done or waits for input
 delivery = "herdr"
 
-# ── Tastenkürzel (prefix = ctrl+b) ───────────────────────────────────────────────
+# ── Key bindings (prefix = ctrl+b) ───────────────────────────────────────────────
 [[keys.command]]
 key = "prefix+alt+c"
 type = "pane"
 command = "orchestra master"
-description = "Master starten (Claude Code mit Master-Prompt)"
+description = "Start the master (Claude Code with the master prompt)"
 
 [[keys.command]]
 key = "prefix+alt+o"
 type = "pane"
 command = "orchestra opencode"
-description = "OpenCode (lokal, qwen4) interaktiv öffnen"
+description = "Open OpenCode (local, qwen4) interactively"
 
 [[keys.command]]
 key = "prefix+alt+s"
 type = "popup"
-command = "bash -c 'orchestra status; read -n1 -p \"[Taste]\"'"
-description = "Status aller Worker-Tasks"
+command = "bash -c 'orchestra status; read -n1 -p \"[key]\"'"
+description = "Status of all worker tasks"

@@ -158,9 +158,9 @@ def read_timings(env):
 
     Die Attrappe schreibt pro Aufruf „S <ms>“ und „E <ms>“; wir sammeln nur die Zahlen
     (jede ungerade Position ist eine Zeitmarke) und bilden Paare."""
-    toks = Path(env["FAKE_TIMINGS"]).read_text().split()
-    nums = [int(t) for i, t in enumerate(toks) if i % 2 == 1]
-    assert len(nums) % 2 == 0, toks
+    token_list = Path(env["FAKE_TIMINGS"]).read_text().split()
+    nums = [int(t) for i, t in enumerate(token_list) if i % 2 == 1]
+    assert len(nums) % 2 == 0, token_list
     return [(nums[i], nums[i + 1]) for i in range(0, len(nums), 2)]
 
 
@@ -191,12 +191,12 @@ def test_second_worker_waits_until_first_finished(env, project, procs):
     die Live-Zeitstempel der beiden opencode-Aufrufe überlappen nicht."""
     env["FAKE_MODE"] = "sleep"
     env["FAKE_SLEEP"] = "1"
-    p1 = start_run(project, env, procs, task="eins")
+    p1 = start_run(project, env, procs, task="first_part")
     p2 = start_run(project, env, procs, task="zwei")
     out1, err1, rc1 = finish(p1)
     out2, err2, rc2 = finish(p2)
     assert rc1 == 0 and rc2 == 0, (err1, err2)
-    assert "ORCHESTRA_DONE eins" in out1
+    assert "ORCHESTRA_DONE first_part" in out1
     assert "ORCHESTRA_DONE zwei" in out2
     spans = read_timings(env)
     assert len(spans) == 2, spans
@@ -204,8 +204,8 @@ def test_second_worker_waits_until_first_finished(env, project, procs):
     assert spans[1][0] >= spans[0][1], f"Worker haben überlappt: {spans}"
     # Genau einer der beiden Läufe musste warten und meldet das genau einmal. Im selben Projekt wartet schon
     # `run` (stderr), nicht erst der Worker; welcher das war, ist ein Start-Race.
-    meldungen = (err1 + err2).count("wartet auf freien Worker-Platz")
-    assert meldungen == 1, meldungen
+    messages = (err1 + err2).count("wartet auf freien Worker-Platz")
+    assert messages == 1, messages
 
 
 def test_slot_freed_after_sigkill_of_supervisor(env, project, procs):
@@ -321,7 +321,7 @@ def test_check_fails_forever_exit_3(env, project, procs):
     out, err, rc = finish(p)
     assert rc == 3
     assert out.splitlines()[0] == "ORCHESTRA_CHECK_FAILED t1"
-    assert "Abnahme: FEHLER" in out
+    assert "Abnahme: ERROR" in out
     # Rückmeldung steht genau einmal im Auftrag (Versuch 1 = der gescheiterte erste Lauf;
     # danach gibt es keinen weiteren Neustart, also sammelt sich nichts an)
     content = (Path(project) / ".orchestra" / "t1" / "task.md").read_text()
@@ -384,7 +384,7 @@ def test_no_git_repo_still_reports(env, project, procs):
     out, err, rc = finish(p)
     assert rc == 0, err
     assert out.splitlines()[0] == "ORCHESTRA_DONE t1"
-    assert "Warnungen:" in out and "kein Git-Repo" in out
+    assert "Warnings:" in out and "kein Git-Repo" in out
     assert "Geänderte Dateien: kein Git-Repo" in out
 
 
@@ -392,7 +392,7 @@ def test_no_git_repo_still_reports(env, project, procs):
 # bash-Syntax der Skripte
 # ---------------------------------------------------------------------------
 
-def test_abgebrochener_worker_wird_einmal_fortgesetzt(env, project, procs, tmp_path):
+def test_aborted_worker_is_resumed_once(env, project, procs, tmp_path):
     env["FAKE_MODE"] = "crash-once"
     out, _, rc = finish(start_run(project, env, procs))
     assert rc == 0 and "Läufe: 2" in out
@@ -404,7 +404,7 @@ def test_abgebrochener_worker_wird_einmal_fortgesetzt(env, project, procs, tmp_p
 
 
 @pytest.mark.parametrize("mode, status, code", [("blocked", "BLOCKED", 2)])
-def test_abnahme_wird_nie_behauptet(env, project, procs, mode, status, code):
+def test_acceptance_is_never_claimed(env, project, procs, mode, status, code):
     """Ohne DONE läuft keine Abnahme, der Bericht darf auch keine melden; alte Messwerte nicht zeigen."""
     d = project / ".orchestra" / "t1"
     d.mkdir(parents=True)
@@ -413,10 +413,10 @@ def test_abnahme_wird_nie_behauptet(env, project, procs, mode, status, code):
     out, _, rc = finish(start_run(project, env, procs, "t1", "Auftrag", "--check", "touch abnahme-lief"))
     assert rc == code and out.startswith(f"ORCHESTRA_{status} t1")
     assert "Abnahme: nicht ausgeführt" in out and "987.6" not in out
-    assert not (project / "abnahme-lief").exists()
+    assert not (project / "check-ran").exists()
 
 
-def test_fertiger_worker_wird_nicht_blockiert(env, project, procs, tmp_path):
+def test_finished_worker_not_blocked(env, project, procs, tmp_path):
     db = tmp_path / "oc.db"
     con = sqlite3.connect(db)
     con.execute("CREATE TABLE session_v2 (id TEXT, parent_id TEXT, title TEXT, directory TEXT, time_created INTEGER)")
@@ -430,7 +430,7 @@ def test_fertiger_worker_wird_nicht_blockiert(env, project, procs, tmp_path):
     assert rc == 0 and out.startswith("ORCHESTRA_DONE t1") and "Komprimierungen: 9" in out
 
 
-def test_warnungen_ohne_fehlalarm(env, project, procs):
+def test_warnings_without_false_alarm(env, project, procs):
     """Verschobene Tests und split( sind keine entfernten Tests; skip und Umlaute werden richtig gezeigt."""
     (project / "tests" / "test_b.py").write_text("x = 'a b'.split(' ')\n\ndef test_beta():\n    pass\n")
     env["FAKE_MODE"] = "edit"

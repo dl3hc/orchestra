@@ -1,0 +1,8 @@
+{
+  "name": "report-extraction",
+  "role": "worker",
+  "check_command": "test -r result/result.json",
+  "time_limit_s": 3600,
+  "group": "open",
+  "output": "result/result.json"
+}

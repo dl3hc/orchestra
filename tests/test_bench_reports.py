@@ -6,39 +6,39 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import bench_reports  # noqa: E402
 
 
-def test_berichte_laenge_und_determinismus():
-    berichte = bench_reports.generate_berichte()
-    assert len(berichte) == 30
-    assert all(9000 <= len(b["text"]) <= 11000 for b in berichte)
-    assert bench_reports.generate_berichte() == berichte
+def test_reports_length_and_determinism():
+    report_list = bench_reports.generate_reports()
+    assert len(report_list) == 30
+    assert all(9000 <= len(b["text"]) <= 11000 for b in report_list)
+    assert bench_reports.generate_reports() == report_list
 
 
-def test_jeder_bericht_hat_drei_fakten_und_ablenker():
-    for b in bench_reports.generate_berichte():
+def test_every_report_has_three_facts_and_distractors():
+    for b in bench_reports.generate_reports():
         t = b["text"]
         # Echte Fakten sind wörtlich im Text.
         assert b["person"] in t
         assert b["code"] in t
-        assert b["massnahme"] in t
+        assert b["measure"] in t
         # Ablenker: andere Person, anderer (behobener) Code, verworfene Maßnahme.
         assert b["decoy_person"] != b["person"]
         assert b["decoy_code"] != b["code"]
-        assert b["decoy_massnahme"] != b["massnahme"]
+        assert b["decoy_measure"] != b["measure"]
         assert b["decoy_person"] in t
         assert b["decoy_code"] in t
-        assert b["decoy_massnahme"] in t
+        assert b["decoy_measure"] in t
         # Der alte Code steht ausdrücklich als behoben in einer Formulierung.
         assert any(b["decoy_code"] in s and "behoben" in s
                    for s in t.split(". ") + t.split("\n\n"))
 
 
-def test_fakten_sind_mindestens_fünf_mal_frei_formuliert():
+def test_facts_are_phrased_freely_at_least_five_times():
     """Personen-Fakt: 30 Berichte, mindestens 5 verschiedene Satzformulierungen."""
-    formen = set()
-    for b in bench_reports.generate_berichte():
-        treffer = [s.strip() for s in b["text"].replace("\n", " ").split(".")
+    phrasings = set()
+    for b in bench_reports.generate_reports():
+        matches = [s.strip() for s in b["text"].replace("\n", " ").split(".")
                    if b["person"] in s]
-        assert treffer, "Person fehlt im Bericht"
-        for s in treffer:
-            formen.add(s.replace(b["person"], "<NAME>").strip())
-    assert len(formen) >= 5
+        assert matches, "Person fehlt im Bericht"
+        for s in matches:
+            phrasings.add(s.replace(b["person"], "<NAME>").strip())
+    assert len(phrasings) >= 5

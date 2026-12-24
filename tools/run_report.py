@@ -46,13 +46,13 @@ import tempfile
 import threading
 import time
 
-import konfig
-import laufprotokoll
+import orch_config
+import run_log
 
 REPORT_LIMIT = 5880          # mit MEMORY_NOTE zusammen höchstens 6000 Zeichen
 # Der Master liest den Bericht ohnehin: Erinnerung hier spart die Rückfrage des Stop-Hooks (memory_hook.py).
 MEMORY_NOTE = "Vor dem Schlussbericht: MEMORY-CHECK (dauerhaftes, geprüftes Wissen eintragen, sonst nichts)"
-CHECK_TAIL_LINES = 30          # Zeilen der Abnahme-Ausgabe im Bericht (FEHLER-Fall)
+CHECK_TAIL_LINES = 30          # Zeilen der Abnahme-Ausgabe im Bericht (ERROR-Fall)
 FEEDBACK_TAIL_LINES = 60       # Zeilen der Abnahme-Ausgabe im neuen Auftrag
 MAX_CHANGED_ENTRIES = 30
 CHECK_TIMEOUT = 1800           # Sekunden; eine hängende Abnahme soll den Lauf nicht ewig blockieren
@@ -205,14 +205,14 @@ def read_text(path):
         return ""
 
 
-def start_worker(orchestra_bin, role, task, brief_path, project, versuch=1, ausgabe=None):
+def start_worker(orchestra_bin, role, task, brief_path, project, attempt=1, output=None):
     """`orchestra worker` im Hintergrund starten. Ohne Herdr darf die Live-Ausgabe des Workers
     nicht auf unseren stdout landen → alles nach /dev/null (der Worker schreibt selbst nach
     log.txt). Mit Herdr übernimmt das der Pane-Zweig von `orchestra worker`."""
     return subprocess.Popen(
         [orchestra_bin, "worker", role, task, f"@{brief_path}"],
         cwd=project, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        start_new_session=True, env=dict(os.environ, ORCHESTRA_VERSUCH=str(versuch), ORCHESTRA_AUSGABE=ausgabe or ""),
+        start_new_session=True, env=dict(os.environ, ORCHESTRA_ATTEMPT=str(attempt), ORCHESTRA_OUTPUT=output or ""),
     )
 
 
@@ -237,12 +237,12 @@ def wait_for_new_pid(dir_, old_pid, timeout=60):
     return None
 
 
-def warte_auf_platz(dir_):
-    """Bis der Worker seinen maschinenweiten Platz hat (Datei `gestartet`) oder beendet ist: Das Zeitlimit
+def wait_for_slot(dir_):
+    """Bis der Worker seinen maschinenweiten Platz hat (Datei `started`) oder beendet ist: Das Zeitlimit
     zählt erst ab dann."""
-    while not os.path.exists(os.path.join(dir_, "gestartet")):
+    while not os.path.exists(os.path.join(dir_, "started")):
         pid = old_pid_of(dir_)
-        if not pid or not laufprotokoll._lebt(int(pid)):
+        if not pid or not run_log._alive(int(pid)):
             return
         time.sleep(0.2)
 
@@ -311,29 +311,29 @@ def last_log_line(dir_):
     return lines[-1][:300] if lines else "(keine)"
 
 
-laufende_abnahme = None     # Popen des gerade laufenden Abnahme-Befehls
+running_acceptance = None     # Popen des gerade laufenden Abnahme-Befehls
 
 
 def run_check(check_cmd, project, dir_):
     """Abnahme-Befehl mit bash -c im Projektordner; kombinierte Ausgabe nach check.txt."""
-    global laufende_abnahme
+    global running_acceptance
     check_path = os.path.join(dir_, "check.txt")
     with open(check_path, "w", encoding="utf-8") as fh:
         try:
             # Eigene Prozessgruppe, damit `orchestra cancel` und das Zeitlimit auch Kindprozesse beenden.
-            laufende_abnahme = subprocess.Popen(["bash", "-c", check_cmd], cwd=project, start_new_session=True,
+            running_acceptance = subprocess.Popen(["bash", "-c", check_cmd], cwd=project, start_new_session=True,
                                                 stdin=subprocess.DEVNULL, stdout=fh, stderr=subprocess.STDOUT)
-            rc = laufende_abnahme.wait(timeout=CHECK_TIMEOUT)
+            rc = running_acceptance.wait(timeout=CHECK_TIMEOUT)
         except subprocess.TimeoutExpired:
-            os.killpg(laufende_abnahme.pid, signal.SIGKILL)
-            laufende_abnahme.wait()
+            os.killpg(running_acceptance.pid, signal.SIGKILL)
+            running_acceptance.wait()
             fh.write(f"\nAbnahme-Befehl nach {CHECK_TIMEOUT} s abgebrochen.\n")
             rc = 124
         except OSError as exc:
             fh.write(f"Abnahme-Befehl nicht startbar: {exc}\n")
             rc = 127
         finally:
-            laufende_abnahme = None
+            running_acceptance = None
     return rc
 
 
@@ -387,9 +387,9 @@ def build_report(status_line, attempts, stats, check_line, check_tail_lines,
                  warnings, changed, handoff_text, handoff_path, extra_note=None):
     """Den Kurzbericht zusammenbauen und auf REPORT_LIMIT Zeichen bringen."""
     head = [status_line,
-            f"Läufe: {attempts} | Dauer letzter Lauf: {_fmt_s(stats.get('dauer_s'))} | "
-            f"Komprimierungen: {_fmt_int(stats.get('komprimierungen'))} | "
-            f"max. Kontext: {_fmt_int(stats.get('max_kontext'))}",
+            f"Läufe: {attempts} | Dauer letzter Lauf: {_fmt_s(stats.get('duration_s'))} | "
+            f"Komprimierungen: {_fmt_int(stats.get('compactions'))} | "
+            f"max. Kontext: {_fmt_int(stats.get('max_context'))}",
             check_line]
     if extra_note:
         head.append(extra_note)
@@ -397,7 +397,7 @@ def build_report(status_line, attempts, stats, check_line, check_tail_lines,
         head.append("Abnahme-Ausgabe (letzte Zeilen):")
         head.extend("  " + l for l in check_tail_lines)
     if warnings:
-        head.append("Warnungen:")
+        head.append("Warnings:")
         head.extend("  - " + w for w in warnings)
     else:
         head.append("Warnungen: keine")
@@ -448,37 +448,37 @@ NAME_OK = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")   # Task-Namen wie in bin/or
 ORCHESTRA_DIR = ".orchestra"
 
 
-def run_json_pfad(projekt, task):
+def run_json_path(project, task):
     """.orchestra/<task>/run.json eines Projekts (Projektordner, absolut)."""
-    return os.path.join(os.path.abspath(projekt), ORCHESTRA_DIR, task, "run.json")
+    return os.path.join(os.path.abspath(project), ORCHESTRA_DIR, task, "run.json")
 
 
-def run_json_schreiben(projekt, task, eintrag):
+def write_run_json(project, task, record):
     """run.json atomisch schreiben (tmp + os.replace). Fehler werden verschluckt: ein Lauf
     scheitert nicht am Zustandsprotokoll."""
-    pfad = run_json_pfad(projekt, task)
+    path = run_json_path(project, task)
     try:
-        os.makedirs(os.path.dirname(pfad), exist_ok=True)
-        tmp = f"{pfad}.{os.getpid()}.tmp"
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.{os.getpid()}.tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(eintrag, fh, ensure_ascii=False, indent=2)
+            json.dump(record, fh, ensure_ascii=False, indent=2)
             fh.write("\n")
-        os.replace(tmp, pfad)
+        os.replace(tmp, path)
     except OSError:
         pass
 
 
-def run_json_lesen(pfad):
+def read_run_json(path):
     """Inhalt von run.json oder None (fehlt, kaputt, kein Objekt)."""
     try:
-        with open(pfad, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
         return data if isinstance(data, dict) else None
     except (OSError, ValueError):
         return None
 
 
-def pid_lebt(pid):
+def pid_alive(pid):
     """Gibt die PID noch einem run_report-Prozess? Über /proc/<pid>/cmdline — so fällt auch
     PID-Wiederverwendung durch einen anderen Prozess auf. Ohne /proc (macOS) os.kill-Fallback.
     tote PID, Wiederverwendung, fehlende/ungültige PID → False."""
@@ -490,8 +490,8 @@ def pid_lebt(pid):
         return False
     try:
         with open(os.path.join("/proc", str(pid_i), "cmdline"), "rb") as fh:
-            roh = fh.read()
-        return b"run_report" in roh
+            raw_text = fh.read()
+        return b"run_report" in raw_text
     except FileNotFoundError:
         # Prozess weg — oder kein /proc (macOS): dann Signal-0-Fallback.
         try:
@@ -509,34 +509,34 @@ def pid_lebt(pid):
         return False
 
 
-def warte_auf_vorgaenger(vorgaenger, projekt):
+def wait_for_predecessor(predecessor, project):
     """Blockiert, bis alle Vorgänger-Tasks (dasselbe Projekt) DONE sind; Poll 1 s.
 
     Rückgabe: None (alle DONE) oder (name, grund, art) mit art „fehlend" (kein run.json →
     sofortiger Fehler, kein Warten) bzw. „gescheitert" (→ Task wird übersprungen)."""
-    offen = list(vorgaenger)
-    while offen:
-        noch = []
-        for name in offen:
-            eintrag = run_json_lesen(run_json_pfad(projekt, name))
-            if eintrag is None:
-                return name, f"Vorgänger {name} hat kein lesbares run.json (.orchestra/{name}/run.json fehlt)", "fehlend"
-            status = str(eintrag.get("status") or "")
+    open_items = list(predecessor)
+    while open_items:
+        remaining = []
+        for name in open_items:
+            record = read_run_json(run_json_path(project, name))
+            if record is None:
+                return name, f"Vorgänger {name} hat kein lesbares run.json (.orchestra/{name}/run.json fehlt)", "missing"
+            status = str(record.get("status") or "")
             if status == "DONE":
                 continue
-            if status in ("wartet", "läuft"):
-                if pid_lebt(eintrag.get("pid")):
-                    noch.append(name)      # lebt noch: weiterschauen
+            if status in ("waiting", "running"):
+                if pid_alive(record.get("pid")):
+                    remaining.append(name)      # lebt noch: weiterschauen
                     continue
-                return name, f"Vorgänger {name} ist nicht mehr aktiv (PID tot oder wiederverwendet) — gilt als gescheitert", "gescheitert"
-            return name, f"Vorgänger {name} endete mit {status}", "gescheitert"
-        offen = noch
-        if offen:
+                return name, f"Vorgänger {name} ist nicht mehr aktiv (PID tot oder wiederverwendet) — gilt als gescheitert", "failed"
+            return name, f"Vorgänger {name} endete mit {status}", "failed"
+        open_items = remaining
+        if open_items:
             time.sleep(1)
     return None
 
 
-def hole_projekt_slot(projekt):
+def fetch_project_slot(project):
     """Hält einen Platz für einen von höchstens ORCHESTRA_MAX_WORKERS (Standard 1)
     gleichzeitigen Läufen DIESES Projekts: run_worker.acquire_slot mit einem
     projekt-eigenen State-Unterordner (<state>/projekte/<sha256(abspath)[:16]>/slots).
@@ -545,42 +545,42 @@ def hole_projekt_slot(projekt):
     gibt es kein Limit, der Lauf läuft trotzdem."""
     try:
         import run_worker   # lazy: run_worker importiert run_report auf Modul-Ebene → kein Zyklus
-        max_workers = konfig.gueltig(konfig.lade(projekt), "workers.max_parallel")
+        max_workers = orch_config.validate(orch_config.load_config(project), "workers.max_parallel")
         state = os.environ.get("ORCHESTRA_STATE_DIR") or os.path.expanduser(run_worker.STATE_DIR_DEFAULT)
-        key = hashlib.sha256(os.path.abspath(projekt).encode("utf-8")).hexdigest()[:16]
-        basis = os.path.join(state, "projekte", key)
-        gestoppt = threading.Event()       # Signale töten den Prozess ohnehin (siehe _signale)
+        key = hashlib.sha256(os.path.abspath(project).encode("utf-8")).hexdigest()[:16]
+        base_dir = os.path.join(state, "projekte", key)
+        stop_event = threading.Event()       # Signale töten den Prozess ohnehin (siehe _signale)
         with contextlib.redirect_stdout(sys.stderr):   # „wartet auf Platz“ ist Info, kein Bericht
-            fd = run_worker.acquire_slot(max_workers, basis, gestoppt)
+            fd = run_worker.acquire_slot(max_workers, base_dir, stop_event)
         return fd if fd is not None and fd >= 0 else None
     except Exception:
         return None
 
 
-def master_zeile(einstellung, beginn_ms):
+def master_line(setting, begin_ms):
     """Betriebsart und was der Master seit Beginn dieses Laufs neu gelesen hat (ohne Cache), sofern messbar."""
-    art = konfig.gueltig(einstellung, "master.mode")
-    zeile = f"Betriebsart: {art}"
-    log = laufprotokoll._master_log_finden(os.environ.get("CLAUDE_CODE_SESSION_ID"))
+    art = orch_config.validate(setting, "master.mode")
+    line = f"Betriebsart: {art}"
+    log = run_log._find_master_log(os.environ.get("CLAUDE_CODE_SESSION_ID"))
     if not log:
-        return zeile
+        return line
     try:
         from claude_log import claude_log_stats
-        neu = claude_log_stats(log, beginn_ms, float("inf"))["new"]
+        new = claude_log_stats(log, begin_ms, float("inf"))["new"]
     except Exception:
-        return zeile
-    zeile += f" | Master hat währenddessen {neu} Token neu gelesen"
-    budget = konfig.gueltig(einstellung, "master.budget_tokens")
+        return line
+    line += f" | Master hat währenddessen {new} Token neu gelesen"
+    budget = orch_config.validate(setting, "master.budget_tokens")
     if art == "ausgewogen":
-        zeile += f" (Budget {budget})" + (": überschritten, bis zum nächsten Bericht nur noch vergeben und abnehmen" if neu > budget else "")
-    return zeile
+        line += f" (Budget {budget})" + (": überschritten, bis zum nächsten Bericht nur noch vergeben und abnehmen" if new > budget else "")
+    return line
 
 
-def _signale_installieren(rueckmeldung):
+def _install_signals(feedback):
     """SIGTERM/SIGINT/SIGHUP: run.json mit Endstatus schreiben, dann das Signal mit
     Standard-Verarbeitung erneut senden (Todessemantik wie bisher: Exit 128+Signum)."""
     def handler(signum, _frame):
-        rueckmeldung(signum)
+        feedback(signum)
         try:
             signal.signal(signum, signal.SIG_DFL)
             os.kill(os.getpid(), signum)
@@ -612,8 +612,8 @@ def main(argv):
     retries = 2
     timeout = None      # Sekunden; ohne --timeout aus workers.timeout_minutes
     orchestra_bin = None
-    ausgabe = None
-    vorgaenger = []
+    output = None
+    predecessor = []
     i = 4
     while i < len(argv):
         arg = argv[i]
@@ -632,7 +632,7 @@ def main(argv):
                 timeout = None
             i += 2
         elif arg == "--output" and i + 1 < len(argv):
-            ausgabe = argv[i + 1]; i += 2
+            output = argv[i + 1]; i += 2
         elif arg == "--orchestra" and i + 1 < len(argv):
             orchestra_bin = argv[i + 1]; i += 2
         elif arg == "--after":
@@ -648,7 +648,7 @@ def main(argv):
                 if name == task:
                     print("run: --after: Task hängt an sich selbst", file=sys.stderr)
                     return 2
-            vorgaenger = list(dict.fromkeys(names))   # Duplikate raus, Reihenfolge bleibt
+            predecessor = list(dict.fromkeys(names))   # Duplikate raus, Reihenfolge bleibt
             i += 2
         else:
             print(f"run: unbekannte Option: {arg}", file=sys.stderr)
@@ -660,9 +660,9 @@ def main(argv):
         orchestra_bin = os.path.realpath(orchestra_bin)
 
     project = os.getcwd()
-    einstellung = konfig.lade(project)
+    setting = orch_config.load_config(project)
     if timeout is None:
-        timeout = konfig.gueltig(einstellung, "workers.timeout_minutes") * 60
+        timeout = orch_config.validate(setting, "workers.timeout_minutes") * 60
     dir_ = os.path.join(project, ".orchestra", task)
     os.makedirs(dir_, exist_ok=True)
     brief_path = os.path.join(dir_, "brief.md")
@@ -671,63 +671,63 @@ def main(argv):
         print(f"orchestra: Auftrag ist leer: {brief_file}", file=sys.stderr)
         return 2
 
-    bisher = run_json_lesen(run_json_pfad(project, task)) or {}
-    if bisher.get("status") in ("wartet", "läuft") and pid_lebt(bisher.get("pid")):
+    so_far = read_run_json(run_json_path(project, task)) or {}
+    if so_far.get("status") in ("waiting", "running") and pid_alive(so_far.get("pid")):
         print(f"orchestra: Task {task} läuft schon (abbrechen: orchestra cancel {task})", file=sys.stderr)
         return 2
 
     # run.json: dieser Lauf steht in Wartung (pid = run_report selbst). Ein Signal darf
     # keinen „läuft“-Eintrag mit scheinbar lebender PID hinterlassen.
-    def _rueckmeldung(signum):
-        run_json_schreiben(project, task, dict(
-            status=f"ABGEBROCHEN (Signal {signum})", pid=os.getpid(), zeit=time.time(),
-            vorgaenger=vorgaenger or None))
-    _signale_installieren(_rueckmeldung)
+    def _handle_signal(signum):
+        write_run_json(project, task, dict(
+            status=f"ABGEBROCHEN (Signal {signum})", pid=os.getpid(), worker_time=time.time(),
+            predecessor=predecessor or None))
+    _install_signals(_handle_signal)
 
-    def _abbruch(_signum, _frame):   # SIGUSR1 von `orchestra cancel`: kein Neustart, keine Abnahme
-        run_json_schreiben(project, task, dict(
-            status="CANCELLED", pid=os.getpid(), zeit=time.time(), vorgaenger=vorgaenger or None))
-        if laufende_abnahme is not None:
+    def _cancel(_signum, _frame):   # SIGUSR1 von `orchestra cancel`: kein Neustart, keine Abnahme
+        write_run_json(project, task, dict(
+            status="CANCELLED", pid=os.getpid(), worker_time=time.time(), predecessor=predecessor or None))
+        if running_acceptance is not None:
             try:
-                os.killpg(laufende_abnahme.pid, signal.SIGTERM)
+                os.killpg(running_acceptance.pid, signal.SIGTERM)
             except OSError:
                 pass
         print(f"ORCHESTRA_CANCELLED {task}", flush=True)
         os._exit(5)
-    signal.signal(signal.SIGUSR1, _abbruch)
-    run_json_schreiben(project, task, dict(
-        status="wartet", pid=os.getpid(), zeit=time.time(), vorgaenger=vorgaenger or None))
+    signal.signal(signal.SIGUSR1, _cancel)
+    write_run_json(project, task, dict(
+        status="waiting", pid=os.getpid(), worker_time=time.time(), predecessor=predecessor or None))
 
     # --after: auf die Vorgänger-Tasks warten; erst starten, wenn alle DONE sind.
-    if vorgaenger:
-        ergebnis = warte_auf_vorgaenger(vorgaenger, project)
-        if ergebnis is not None:
-            name, grund, art = ergebnis
-            if art == "fehlend":
-                print(f"orchestra: {grund}", file=sys.stderr)
+    if predecessor:
+        result = wait_for_predecessor(predecessor, project)
+        if result is not None:
+            name, reason, art = result
+            if art == "missing":
+                print(f"orchestra: {reason}", file=sys.stderr)
                 return 2
             print(f"ORCHESTRA_SKIPPED {task}")
-            print(f"{task} wurde nicht gestartet: {grund}")
-            run_json_schreiben(project, task, dict(
-                status="SKIPPED", pid=os.getpid(), zeit=time.time(),
-                vorgaenger=vorgaenger, grund=grund))
+            print(f"{task} wurde nicht gestartet: {reason}")
+            write_run_json(project, task, dict(
+                status="SKIPPED", pid=os.getpid(), worker_time=time.time(),
+                predecessor=predecessor, reason=reason))
             return 6
 
-    if ausgabe:   # die verlangte Datei gehört zur Abnahme: fehlt sie, bessert der Worker nach
-        datei = shlex.quote(ausgabe)
-        fehlt = shlex.quote(f"Ergebnisdatei fehlt oder ist leer: {os.path.join(project, ausgabe)}")
-        pruefung = f"test -s {datei} || {{ echo {fehlt}; exit 1; }}"
-        check_cmd = f"{pruefung}; {check_cmd}" if check_cmd else pruefung
+    if output:   # die verlangte Datei gehört zur Abnahme: fehlt sie, bessert der Worker nach
+        file = shlex.quote(output)
+        is_missing = shlex.quote(f"Ergebnisdatei fehlt oder ist leer: {os.path.join(project, output)}")
+        check_code = f"test -s {file} || {{ echo {is_missing}; exit 1; }}"
+        check_cmd = f"{check_code}; {check_cmd}" if check_cmd else check_code
 
     git = GitState(project)
     # Vorher-Snapshot und Worker-Limit erst, wenn die Aufgabe wirklich beginnt (nach
     # Vorgänger-Warten und Slot-Holung): Ein wartender Lauf soll kein Zeitlimit verbrauchen
     # und den alten Stand nicht vorwegnehmen.
-    slot_fd = hole_projekt_slot(project)   # bleibt bis Prozessende offen (flock)
+    slot_fd = fetch_project_slot(project)   # bleibt bis Prozessende offen (flock)
     before_tree = git.snapshot()
-    beginn_ms = int(time.time() * 1000)
-    run_json_schreiben(project, task, dict(
-        status="läuft", pid=os.getpid(), zeit=time.time(), vorgaenger=vorgaenger or None))
+    begin_ms = int(time.time() * 1000)
+    write_run_json(project, task, dict(
+        status="running", pid=os.getpid(), worker_time=time.time(), predecessor=predecessor or None))
 
     max_attempts = 1 + retries
     attempts = 0
@@ -737,16 +737,16 @@ def main(argv):
     old_pid = None
     crash_restarted = False
 
-    letzte_id = laufprotokoll.lauf_info(dir_).get("id")
+    last_id = run_log.run_info(dir_).get("id")
 
-    def protokolliere(ergebnis, abnahme="keine"):
+    def log_result(result, acceptance="none"):
         """`result` zum gerade beendeten Versuch; ohne neue Lauf-ID (Worker nie gestartet) nichts."""
-        nonlocal letzte_id
-        lauf_id = laufprotokoll.lauf_info(dir_).get("id")
-        if lauf_id and lauf_id != letzte_id:
-            letzte_id = lauf_id
-            laufprotokoll.append(None, dict(laufprotokoll.ereignis(lauf_id, "result", task),
-                                            status=ergebnis, abnahme=abnahme))
+        nonlocal last_id
+        run_id = run_log.run_info(dir_).get("id")
+        if run_id and run_id != last_id:
+            last_id = run_id
+            run_log.append(None, dict(run_log.event(run_id, "result", task),
+                                            status=result, acceptance=acceptance))
 
     for try_no in range(1, max_attempts + 1):
         # Vor einem automatischen Neustart das alte Pane schließen (Herdr); Fehler ignorieren.
@@ -755,33 +755,33 @@ def main(argv):
         with open(brief_path, "w", encoding="utf-8") as fh:
             fh.write(brief_current)
         old_pid = old_pid_of(dir_)
-        start_worker(orchestra_bin, role, task, brief_path, project, try_no, ausgabe)
+        start_worker(orchestra_bin, role, task, brief_path, project, try_no, output)
         attempts += 1
         if wait_for_new_pid(dir_, old_pid) is None:
             status = "FAILED"
-            protokolliere(status)
+            log_result(status)
             break
-        warte_auf_platz(dir_)
+        wait_for_slot(dir_)
         status = wait_for_finish(orchestra_bin, task, timeout)
         if status == "DONE":
             if check_cmd is None:
-                protokolliere(status)
+                log_result(status)
                 break
             wait_pid_dead(old_pid_of(dir_))   # erst prüfen und nachbessern, wenn der Worker ganz beendet ist
             check_rc = run_check(check_cmd, project, dir_)
             if check_rc == 0:
-                protokolliere(status, "ok")
+                log_result(status, "ok")
                 break
             if try_no < max_attempts:
-                protokolliere(status, "fehler")
+                log_result(status, "error")
                 # Rückmeldung ersetzt die vorige: Auftrag neu aufbauen, Worker neu starten.
                 brief_current = feedback_brief(original_brief, check_cmd, check_rc,
                                                os.path.join(dir_, "check.txt"), try_no)
                 continue
             status = "CHECK_FAILED"
-            protokolliere(status, "fehler")
+            log_result(status, "error")
             break
-        protokolliere(status)
+        log_result(status)
         if status == "FAILED" and not crash_restarted and try_no < max_attempts:
             # Abgebrochen (z. B. Antwort am Ausgabelimit abgeschnitten): einmal am Handoff fortsetzen lassen.
             crash_restarted = True
@@ -816,11 +816,11 @@ def main(argv):
         if status == "FAILED" and log_exists(dir_):
             # Der Worker brach ab, seine Arbeit kann trotzdem brauchbar sein: Abnahme nur zur Information.
             rc = run_check(check_cmd, project, dir_)
-            check_line = f"Abnahme am abgebrochenen Stand: {'OK' if rc == 0 else 'FEHLER'} ({check_cmd})"
+            check_line = f"Abnahme am abgebrochenen Stand: {'OK' if rc == 0 else 'ERROR'} ({check_cmd})"
             if rc:
                 check_tail_lines = read_text(os.path.join(dir_, "check.txt")).splitlines()[-CHECK_TAIL_LINES:]
         elif status == "CHECK_FAILED":
-            check_line = f"Abnahme: FEHLER ({check_cmd})"
+            check_line = f"Abnahme: ERROR ({check_cmd})"
             check_tail_lines = read_text(os.path.join(dir_, "check.txt")).splitlines()[-CHECK_TAIL_LINES:]
         elif status == "DONE":
             check_line = f"Abnahme: OK ({check_cmd})"
@@ -832,18 +832,18 @@ def main(argv):
         extra_note = ("Hinweis: Der Worker läuft weiter (orchestra wait ist in das Timeout "
                       f"gelaufen). Mitlesen: orchestra watch {task}")
 
-    if ausgabe:
+    if output:
         try:
-            groesse = os.path.getsize(os.path.join(project, ausgabe))
+            file_size = os.path.getsize(os.path.join(project, output))
         except OSError:
-            groesse = 0
-        if groesse:
-            zeile = f"Ergebnisdatei: {ausgabe} ({groesse} Bytes{'' if status == 'DONE' else ', Teilergebnis'})"
+            file_size = 0
+        if file_size:
+            line = f"Ergebnisdatei: {output} ({file_size} Bytes{'' if status == 'DONE' else ', Teilergebnis'})"
         else:
-            zeile = f"Ergebnisdatei: {ausgabe} fehlt oder ist leer"
+            line = f"Ergebnisdatei: {output} fehlt oder ist leer"
             if status == "DONE":
-                warnings = list(warnings or []) + [zeile]
-        extra_note = f"{extra_note}\n{zeile}" if extra_note else zeile
+                warnings = list(warnings or []) + [line]
+        extra_note = f"{extra_note}\n{line}" if extra_note else line
 
     stats = load_stats(dir_)
     report = build_report(STATUS_FIRST_LINE[status](task), attempts, stats,
@@ -851,19 +851,19 @@ def main(argv):
                           read_text(os.path.join(dir_, "handoff.md")),
                           os.path.join(dir_, "handoff.md"), extra_note)
     # Erst jetzt gilt der Lauf als beendet: Nachfolger (--after) starten nach Abnahme und Nachher-Stand.
-    run_json_schreiben(project, task, dict(
-        status=status, pid=os.getpid(), zeit=time.time(), vorgaenger=vorgaenger or None))
+    write_run_json(project, task, dict(
+        status=status, pid=os.getpid(), worker_time=time.time(), predecessor=predecessor or None))
     print(report)
-    print(master_zeile(konfig.lade(project), beginn_ms))   # neu laden: die Betriebsart kann gewechselt haben
+    print(master_line(orch_config.load_config(project), begin_ms))   # neu laden: die Betriebsart kann gewechselt haben
     if status != "DONE":
         try:
-            from verbessern import ausloeser
-            hinweis = ausloeser(os.environ.get("CLAUDE_CODE_SESSION_ID"))
+            from improvement import trigger
+            hint = trigger(os.environ.get("CLAUDE_CODE_SESSION_ID"))
         except Exception:
-            hinweis = None   # die Auswertung darf nie einen Lauf scheitern lassen
-        if hinweis:
-            print(hinweis)
-    if einstellung.werte["services.memory"] != "none":
+            hint = None   # die Auswertung darf nie einen Lauf scheitern lassen
+        if hint:
+            print(hint)
+    if setting.values["services.memory"] != "none":
         print(MEMORY_NOTE)
 
     if status == "DONE":

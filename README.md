@@ -213,7 +213,7 @@ search = "http://127.0.0.1:8888"         # auch "none"
 
 ### Reihenfolge der Quellen
 Das Spätere gewinnt:
-1. Standardwerte (in `tools/konfig.py`)
+1. Standardwerte (in `tools/orch_config.py`)
 2. `~/.config/orchestra/orchestra.env` — maschinenspezifische Adressen, legt install.sh an. Gilt weiter;
    wird nur als Text gelesen (KEY=WERT), nie ausgeführt und nie geändert.
 3. `~/.config/orchestra/config.toml` — Nutzer-Konfiguration, legt `orchestra init` an.
@@ -264,7 +264,7 @@ mit moderatem Volumen ist das selten ein Problem. Für sehr viele Abfragen wäre
 ## Selbstverbesserung
 `orchestra improve [--session ID] [--nur-messen]` gleicht eine Session mit den Zielen aus `self-improvement.md` ab:
 Erstens ohne Modellaufruf messen, dann den Worker bitten zu bewerten. Es schreibt den Abgleich nach
-`<state>/verbesserung/<session>/abgleich.md` und startet nur bei gescheiterten Läufen oder verfehlten Zielen einen
+`<state>/verbesserung/<session>/reconciliation.md` und startet nur bei gescheiterten Läufen oder verfehlten Zielen einen
 Worker (`orchestra run worker selbstauswertung`), der Belege sammelt. Es ändert nie selbst Code oder Prompts.
 `/self-improvement` in Claude Code macht dasselbe: Der Master startet `orchestra improve` im Hintergrund, prüft
 jeden Vorschlag an seinem Beleg und legt dir höchstens drei Änderungen vor. **Jede Änderung braucht deine Freigabe.**
@@ -273,7 +273,7 @@ Sind in einer Session mindestens zwei Tasks gescheitert, fordert der Kurzbericht
 dem letzten Task einmal zu starten.
 
 Was automatisch passiert: Jeder Worker-Versuch wird im Laufprotokoll festgehalten (Start, Ende, Ergebnis; Datei
-`~/.local/state/orchestra/laeufe.jsonl`, liegt nur auf dieser Maschine). `orchestra stats` rechnet die Kennzahlen
+`~/.local/state/orchestra/runs.jsonl`, liegt nur auf dieser Maschine). `orchestra stats` rechnet die Kennzahlen
 daraus zusammen. Einträge älter als 90 Tage werden beim Start eines Laufs entfernt. `orchestra stats --task <name>`
 zeigt nur die Läufe eines Tasks: Name exakt (kein Teiltreffer), kombinierbar mit `--session` und `--json`;
 gleichnamige Tasks aus mehreren Projekten erscheinen gemeinsam. Mit `--task` sind die Master-Token je Auftrag nicht
@@ -288,7 +288,7 @@ python3 tools/bench_suite.py run ~/bench --round nachher      # nach der Änderu
 python3 tools/bench_suite.py vergleich ~/bench/vorher ~/bench/nachher   # oder mit --json
 ```
 
-- **Auswahl:** `--wiederholungen N`, `--only name,name`, `--gruppe offen|zurueckgehalten|alle`, `--timeout S`. Zurückgehaltene
+- **Auswahl:** `--repetitions N`, `--only name,name`, `--group offen|zurueckgehalten|alle`, `--timeout S`. Zurückgehaltene
   Aufgaben sind zum Bestätigen da: Stimme nichts auf sie ab.
 - **Unterbrechen:** Strg-C beendet auch den laufenden Worker. Derselbe Aufruf setzt die Runde fort. Mit anderem
   Orchestra-Stand oder anderen Einstellungen braucht es eine neue `--round`.
@@ -297,15 +297,15 @@ python3 tools/bench_suite.py vergleich ~/bench/vorher ~/bench/nachher   # oder m
 - **Ergebnisordner:** muss außerhalb jedes Git-Repos liegen, sonst sähe der Worker fremde Dateien.
 - **Nicht Messbares** steht als `null` da, nie als 0.
 
-Aufgaben liegen in `benchmark/aufgaben/<name>/`, private in einem eigenen Ordner, den `--aufgaben ORDNER` zusätzlich lädt:
+Aufgaben liegen in `benchmark/cases/<name>/`, private in einem eigenen Ordner, den `--cases ORDNER` zusätzlich lädt:
 
 | Datei | Inhalt |
 |---|---|
-| `auftrag.md` | Text für den Worker |
-| `ausgangsstand/` | Dateien, mit denen jede Wiederholung frisch beginnt |
-| `aufgabe.json` | `name`, `rolle`, `pruefbefehl` (sichtbar, als `--check`; oder `null`), `zeitlimit_s`, `gruppe`; optional `ausgabe` (`--output`), `erwarteter_status` (`DONE`/`BLOCKED`), `braucht_netz` |
-| `pruefung/pruefe.py` | verdeckte Endprüfung, bekommt den Worker-Ordner als Argument: Exit 0 bestanden, 1 nicht bestanden, sonst Prüfung defekt |
-| `loesung/` | Musterlösung, nur für die Tests der Aufgabe |
+| `brief.md` | Text für den Worker |
+| `start_state/` | Dateien, mit denen jede Wiederholung frisch beginnt |
+| `case.json` | `name`, `rolle`, `pruefbefehl` (sichtbar, als `--check`; oder `null`), `zeitlimit_s`, `gruppe`; optional `ausgabe` (`--output`), `erwarteter_status` (`DONE`/`BLOCKED`), `braucht_netz` |
+| `check/check.py` | verdeckte Endprüfung, bekommt den Worker-Ordner als Argument: Exit 0 bestanden, 1 nicht bestanden, sonst Prüfung defekt |
+| `solution/` | Musterlösung, nur für die Tests der Aufgabe |
 
 Endprüfung und Lösung kopiert der Benchmark nie in den Worker-Ordner. Er ist aber keine Sandbox: Ein Worker, der gezielt die
 Festplatte durchsucht, könnte sie finden.

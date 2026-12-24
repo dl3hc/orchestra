@@ -20,7 +20,7 @@ def run_hook(tmp_path, event, records, **extra):
     log.write_text("\n".join(json.dumps(r) for r in records))
     inp = {"hook_event_name": event, "transcript_path": str(log), "session_id": "abcdef123456", "cwd": "/p", **extra}
     r = subprocess.run([sys.executable, str(REPO / "tools/memory_hook.py")], input=json.dumps(inp), text=True, capture_output=True,
-                       env={"HOME": str(tmp_path), "ORCHESTRA_MEMORY_STATE": str(tmp_path / "offen"), "PATH": "/usr/bin:/bin"})
+                       env={"HOME": str(tmp_path), "ORCHESTRA_MEMORY_STATE": str(tmp_path / "open"), "PATH": "/usr/bin:/bin"})
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout) if r.stdout.strip() else None
 
@@ -32,53 +32,53 @@ def work(n, text="x"):
 ANSWER = [{"type": "assistant", "message": {"content": [{"type": "text", "text": "Ursache gefunden: Reihenfolge im set."}]}}]
 
 
-def test_stop_fragt_erst_bei_viel_arbeit(tmp_path):
+def test_stop_asks_first_only_with_lot_of_work(tmp_path):
     assert run_hook(tmp_path, "Stop", work(2)) is None
     assert run_hook(tmp_path, "Stop", work(6))["decision"] == "block"
     assert run_hook(tmp_path, "Stop", work(6), stop_hook_active=True) is None
 
 
-def test_stop_schweigt_solange_hintergrund_laeuft(tmp_path):
+def test_stop_silent_while_background_running(tmp_path):
     bg = use("Bash", 99, "Command running in background with ID: abc123. Output")
     assert run_hook(tmp_path, "Stop", work(6) + bg) is None
     done = [{"type": "user", "message": {"content": "<task-notification>\n<task-id>abc123</task-id>"}}]
     assert run_hook(tmp_path, "Stop", work(6) + bg + done)["decision"] == "block"
 
 
-def test_schreiben_oder_erinnerung_setzt_zurueck(tmp_path):
+def test_write_or_memory_resets(tmp_path):
     assert run_hook(tmp_path, "Stop", work(6) + use("mcp__neo4j-memory__add_observations", 50)) is None
     asked = [{"type": "user", "message": {"content": hook.ASK}}]
     assert run_hook(tmp_path, "Stop", work(6) + asked) is None
 
 
-def test_bericht_von_orchestra_run_ersetzt_die_rueckfrage(tmp_path):
+def test_report_from_orchestra_run_replaces_the_reminder(tmp_path):
     import run_report
     assert hook.NOTE in run_report.MEMORY_NOTE
     note = use("Bash", 98, "ORCHESTRA_DONE t1\n" + run_report.MEMORY_NOTE)
     assert run_hook(tmp_path, "Stop", work(6) + note + work(6)) is None
     assert run_hook(tmp_path, "UserPromptSubmit", work(6) + note)          # bleibt offen, geht nicht verloren
-    neu = [{"type": "user", "message": {"content": "nächster Auftrag"}}]
-    assert run_hook(tmp_path, "Stop", work(6) + note + neu + work(6))["decision"] == "block"
+    new = [{"type": "user", "message": {"content": "nächster Auftrag"}}]
+    assert run_hook(tmp_path, "Stop", work(6) + note + new + work(6))["decision"] == "block"
 
 
-def test_erinnerung_haengt_an_der_naechsten_nachricht(tmp_path):
+def test_reminder_attaches_to_next_message(tmp_path):
     out = run_hook(tmp_path, "UserPromptSubmit", work(3))
     assert hook.MARK in out["hookSpecificOutput"]["additionalContext"]
     assert run_hook(tmp_path, "UserPromptSubmit", work(1)) is None
     assert run_hook(tmp_path, "UserPromptSubmit", work(1, "y" * 4000)) is not None
 
 
-def test_offenes_ueberlebt_das_sitzungsende(tmp_path):
+def test_open_items_survive_session_end(tmp_path):
     assert run_hook(tmp_path, "SessionStart", []) is None
     run_hook(tmp_path, "SessionEnd", work(1) + ANSWER)
-    assert not (tmp_path / "offen").exists()
+    assert not (tmp_path / "open").exists()
     run_hook(tmp_path, "SessionEnd", work(4) + ANSWER)
-    (f,) = (tmp_path / "offen").glob("*.md")
+    (f,) = (tmp_path / "open").glob("*.md")
     assert "Reihenfolge im set" in f.read_text()
     assert str(f) in run_hook(tmp_path, "SessionStart", [])["hookSpecificOutput"]["additionalContext"]
 
 
-def test_master_aufruf(tmp_path, monkeypatch):
+def test_master_invocation(tmp_path, monkeypatch):
     monkeypatch.setenv("ORCHESTRA_MEMORY_URL", "http://mem:1/mcp/")
     a = run_master.build(["--resume", "x"], home=tmp_path, cwd="/mein/projekt")
     arg = lambda k: a[a.index(k) + 1]  # noqa: E731
@@ -90,7 +90,7 @@ def test_master_aufruf(tmp_path, monkeypatch):
     assert a[-2:] == ["--resume", "x"] and "--disable-slash-commands" not in a
 
 
-def test_hooks_einbau_ist_idempotent(tmp_path):
+def test_hooks_integration_is_idempotent(tmp_path):
     dst = tmp_path / "settings.json"
     dst.write_text(json.dumps({"theme": "dark", "hooks": {"Stop": [{"hooks": [
         {"type": "command", "command": "alt  # orchestra-memory"}, {"type": "command", "command": "fremd"}]}]}}))

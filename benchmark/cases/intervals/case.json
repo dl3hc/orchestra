@@ -1,0 +1,7 @@
+{
+  "name": "intervals",
+  "role": "coder",
+  "check_command": "python3 -m unittest",
+  "time_limit_s": 3600,
+  "group": "open"
+}

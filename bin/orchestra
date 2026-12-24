@@ -36,7 +36,7 @@
 set -euo pipefail
 
 ENV_FILE="${ORCHESTRA_ENV:-$HOME/.config/orchestra/orchestra.env}"
-# Einstellungen löst tools/konfig.py auf (Standard, orchestra.env, config.toml, Projekt, Umgebung). Die Werte aus
+# Einstellungen löst tools/orch_config.py auf (Standard, orchestra.env, config.toml, Projekt, Umgebung). Die Werte aus
 # orchestra.env, die auch in config.toml stehen können, hier nicht exportieren: Herdr und der Master leben lange,
 # und ihre Kinder sähen sonst alte Werte als Umgebungsvariable, die alles andere übersteuern.
 KONFIG_NAMEN="ORCHESTRA_MAX_WORKERS ORCHESTRA_MAX_COMPACTIONS ORCHESTRA_OLLAMA_URL ORCHESTRA_MEMORY_URL SEARXNG_URL"
@@ -53,7 +53,7 @@ export PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"
 SESSION="${ORCHESTRA_SESSION:-orchestra}"
 die() { echo "orchestra: $*" >&2; exit 1; }
 repo="$(python3 -c 'import os,sys; print(os.path.dirname(os.path.dirname(os.path.realpath(sys.argv[1]))))' "$0")"
-konfig() { python3 "$repo/tools/konfig.py" "$@"; }
+konfig() { python3 "$repo/tools/orch_config.py" "$@"; }
 
 cmd="${1:-start}"; shift || true
 case "$cmd" in
@@ -91,9 +91,9 @@ case "$cmd" in
     if [[ "$brief" == @* ]]; then cp "${brief#@}" "$dir/task.md"; else printf '%s\n' "$brief" > "$dir/task.md"; fi
     self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"   # lädt orchestra.env auch im Herdr-Pane
     run="'$self' _run $role $task"
-    [ ! -s "$dir/log.txt" ] || mv -f "$dir/log.txt" "$dir/log-vorher.txt"   # Beleg, falls der vorige Lauf gescheitert ist
-    rm -f "$dir/log.txt" "$dir/pid" "$dir/lauf.json" "$dir/gestartet"   # alten Lauf verwerfen, sonst sieht wait beim Neustart die alte Abschlussmeldung
-    python3 "$repo/tools/laufprotokoll.py" lauf-info "$dir" 2>/dev/null || true   # nur fürs Protokoll
+    [ ! -s "$dir/log.txt" ] || mv -f "$dir/log.txt" "$dir/log-previous.txt"   # Beleg, falls der vorige Lauf gescheitert ist
+    rm -f "$dir/log.txt" "$dir/pid" "$dir/run_info.json" "$dir/started"   # alten Lauf verwerfen, sonst sieht wait beim Neustart die alte Abschlussmeldung
+    python3 "$repo/tools/run_log.py" run-info "$dir" 2>/dev/null || true   # nur fürs Protokoll
     if [ "${HERDR_ENV:-}" = 1 ]; then
       pane=$(herdr pane split --current --direction right --no-focus --cwd "$cwd" \
              | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["pane"]["pane_id"])') \
@@ -178,27 +178,27 @@ case "$cmd" in
     ;;
 
   status|cancel)
-    exec python3 "$repo/tools/ablauf.py" "$cmd" "$@"
+    exec python3 "$repo/tools/task_control.py" "$cmd" "$@"
     ;;
 
   init)
-    exec python3 "$repo/tools/einrichten.py" "$@"
+    exec python3 "$repo/tools/setup_config.py" "$@"
     ;;
 
   config)
-    exec python3 "$repo/tools/konfig.py" "$@"
+    exec python3 "$repo/tools/orch_config.py" "$@"
     ;;
 
   mode)
-    exec python3 "$repo/tools/modus.py" "$@"
+    exec python3 "$repo/tools/master_mode.py" "$@"
     ;;
 
   improve)
-    PATH="$repo/bin:$PATH" exec python3 "$repo/tools/verbessern.py" "$@"
+    PATH="$repo/bin:$PATH" exec python3 "$repo/tools/improvement.py" "$@"
     ;;
 
   stats)
-    exec python3 "$repo/tools/laufprotokoll.py" stats "$@"
+    exec python3 "$repo/tools/run_log.py" stats "$@"
     ;;
 
   opencode)

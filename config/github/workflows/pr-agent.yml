@@ -1,10 +1,10 @@
-# Unabhängiges PR-Review mit PR-Agent (MIT, github.com/The-PR-Agent/pr-agent).
-# In das Ziel-Repo kopieren: .github/workflows/pr-agent.yml
+# Independent PR review with PR-Agent (MIT, github.com/The-PR-Agent/pr-agent).
+# Copy into the target repo: .github/workflows/pr-agent.yml
 #
-# Variante A (Standard): GitHub-gehosteter Runner, Frontier-Modell direkt (Secret ANTHROPIC_KEY).
-# Variante B (lokal-first): self-hosted Runner (runs-on: [self-hosted]) und
-#   config.model über den LiteLLM-Proxy: OPENAI__API_BASE=http://127.0.0.1:4000, OPENAI__KEY=LiteLLM-Key,
-#   config.model=openai/frontier-review (Fallback lokal via LiteLLM).
+# Variant A (default): GitHub-hosted runner, frontier model directly (Secret ANTHROPIC_KEY).
+# Variant B (local first): self-hosted runner (runs-on: [self-hosted]) und
+#   config.model via the LiteLLM proxy: OPENAI__API_BASE=http://127.0.0.1:4000, OPENAI__KEY=LiteLLM-Key,
+#   config.model=openai/frontier-review (local fallback via LiteLLM).
 name: pr-agent
 on:
   pull_request:
@@ -20,7 +20,7 @@ jobs:
     if: ${{ github.event.sender.type != 'Bot' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: The-PR-Agent/pr-agent@main   # für Reproduzierbarkeit auf ein Release-Tag/Commit pinnen
+      - uses: The-PR-Agent/pr-agent@main   # pin to a release tag/commit for reproducibility
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ANTHROPIC.KEY: ${{ secrets.ANTHROPIC_KEY }}

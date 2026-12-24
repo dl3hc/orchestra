@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# SearXNG ohne Docker und ohne root als systemd-Benutzerdienst einrichten bzw. aktualisieren (Linux, WSL2).
-# Aufruf durch install.sh, wenn kein nutzbares Docker da ist; auch einzeln und beliebig oft ausführbar.
-#   Programm: ~/.local/share/searxng   Einstellungen: ~/.config/orchestra/searxng/settings.yml
-#   Dienst:   systemctl --user status|stop|restart orchestra-searxng
+# Set up or update SearXNG as a systemd user service without Docker and without root (Linux, WSL2).
+# Called by install.sh if there is no usable Docker; can also be run on its own, any number of times.
+#   Program: ~/.local/share/searxng   Settings: ~/.config/orchestra/searxng/settings.yml
+#   Service: systemctl --user status|stop|restart orchestra-searxng
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -12,9 +12,9 @@ SRC_URL="https://github.com/searxng/searxng"
 healthy() { curl -fsS -m 3 "$URL/healthz" >/dev/null 2>&1; }
 
 systemctl --user show-environment >/dev/null 2>&1 \
-  || { echo "SearXNG ohne Docker braucht systemd (WSL: in /etc/wsl.conf [boot] systemd=true)." >&2; exit 1; }
+  || { echo "SearXNG without Docker needs systemd (WSL: in /etc/wsl.conf [boot] systemd=true)." >&2; exit 1; }
 if healthy && ! systemctl --user is-active -q "$UNIT"; then
-  echo "  $URL antwortet bereits (anderer Dienst oder Tunnel) — nichts zu tun"; exit 0
+  echo "  $URL already answers (another service or tunnel) — nothing to do"; exit 0
 fi
 
 mkdir -p "$APP" "$CONF" "$HOME/.config/systemd/user"
@@ -27,7 +27,7 @@ if [ -d "$APP/src/.git" ]; then
 else
   git clone -q --depth 1 "$SRC_URL" "$APP/src"
 fi
-# uv nur für SearXNG (eigener Ordner, ändert keine Shell-Dateien): bringt bei Bedarf auch Python mit
+# uv only for SearXNG (own folder, changes no shell files): also brings Python if needed
 [ -x "$APP/bin/uv" ] || curl -fsSL https://astral.sh/uv/install.sh | UV_UNMANAGED_INSTALL="$APP/bin" sh
 [ -x "$APP/venv/bin/python" ] || "$APP/bin/uv" venv -q --python 3.13 "$APP/venv"
 "$APP/bin/uv" pip install -q --python "$APP/venv/bin/python" \
@@ -35,7 +35,7 @@ fi
 
 cat > "$HOME/.config/systemd/user/$UNIT" <<UNIT_EOF
 [Unit]
-Description=SearXNG (Websuche für Orchestra)
+Description=SearXNG (web search for Orchestra)
 
 [Service]
 WorkingDirectory=$APP/src
@@ -53,8 +53,8 @@ systemctl --user enable -q "$UNIT"
 systemctl --user restart "$UNIT"
 
 for _ in $(seq 60); do
-  if healthy; then echo "  SearXNG läuft: $URL (Dienst $UNIT)"; exit 0; fi
+  if healthy; then echo "  SearXNG is running: $URL (service $UNIT)"; exit 0; fi
   sleep 1
 done
-echo "SearXNG antwortet nicht. Log: journalctl --user -u $UNIT" >&2
+echo "SearXNG does not answer. Log: journalctl --user -u $UNIT" >&2
 exit 1

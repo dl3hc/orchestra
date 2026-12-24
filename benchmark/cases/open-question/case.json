@@ -1,0 +1,8 @@
+{
+  "name": "open-question",
+  "role": "coder",
+  "check_command": null,
+  "time_limit_s": 3600,
+  "group": "open",
+  "expected_status": "BLOCKED"
+}

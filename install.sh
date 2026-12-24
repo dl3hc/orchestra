@@ -111,7 +111,7 @@ cat "$CONF/orchestra.env"
 say "Konfiguration verlinken"
 # OpenCode-Konfiguration: aus Vorlage und Einstellungen erzeugt (kein Symlink, feste Adressen); sichert eine abweichende
 # Datei vorher. Alte Werte aus der laufenden Sitzung sollen die gerade geschriebenen Einstellungen nicht übersteuern.
-env -u ORCHESTRA_OLLAMA_URL -u ORCHESTRA_MEMORY_URL -u SEARXNG_URL python3 "$REPO/tools/konfig.py" apply \
+env -u ORCHESTRA_OLLAMA_URL -u ORCHESTRA_MEMORY_URL -u SEARXNG_URL python3 "$REPO/tools/orch_config.py" apply \
   || warn "OpenCode-Konfiguration nicht erzeugt: orchestra config check"
 link "$REPO/config/opencode/agents"         "$HOME/.config/opencode/agents"
 link "$REPO/config/opencode/AGENTS.md"      "$HOME/.config/opencode/AGENTS.md"

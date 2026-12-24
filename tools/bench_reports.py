@@ -1,4 +1,4 @@
-"""The 30 generated reports of the benchmark task `berichte-auswerten` (seed 42).
+"""The 30 generated reports of the benchmark task `report-extraction` (seed 42).
 
 The final check recomputes the truth with `generate_berichte()`, so it is never stored in the worker folder.
 """
@@ -42,12 +42,12 @@ CODE_TEMPLATES = [
     "Als Fehlerreferenz ist die Kennung {code} hinterlegt.",
 ]
 
-MASSNAHME_TEMPLATES = [
-    "Beschlossene Maßnahme: {massnahme}.",
-    "Man hat sich auf {massnahme} verständigt.",
-    "Festgelegt wurde {massnahme}.",
-    "Das Gremium beschloss {massnahme}.",
-    "Die Umsetzung erfolgt durch {massnahme}.",
+ACTION_TEMPLATES = [
+    "Beschlossene Maßnahme: {measure}.",
+    "Man hat sich auf {measure} verständigt.",
+    "Festgelegt wurde {measure}.",
+    "Das Gremium beschloss {measure}.",
+    "Die Umsetzung erfolgt durch {measure}.",
 ]
 
 DECOY_PERSON_TEMPLATES = [
@@ -64,11 +64,11 @@ DECOY_CODE_TEMPLATES = [
     "Die Meldung {code} ist gegenstandslos, der Fehler wurde behoben.",
 ]
 
-DECOY_MASSNAHME_TEMPLATES = [
-    "Ein Vorschlag, {massnahme}, wurde verworfen.",
-    "Die Idee von {massnahme} fand keine Zustimmung und wurde verworfen.",
-    "Verworfen wurde der Antrag auf {massnahme}.",
-    "Eine ähnliche Maßnahme wie {massnahme} wurde abgelehnt.",
+DECOY_ACTION_TEMPLATES = [
+    "Ein Vorschlag, {measure}, wurde verworfen.",
+    "Die Idee von {measure} fand keine Zustimmung und wurde verworfen.",
+    "Verworfen wurde der Antrag auf {measure}.",
+    "Eine ähnliche Maßnahme wie {measure} wurde abgelehnt.",
 ]
 
 FILLER_SENTENCES = [
@@ -100,25 +100,25 @@ FILLER_SENTENCES = [
 ]
 
 
-def _make_bericht(rng: random.Random) -> dict:
+def _make_report(rng: random.Random) -> dict:
     """Ein einzelner Bericht: Fließtext mit drei echten Fakten und je einem Ablenker."""
     person = rng.choice(NAMES)
     code = f"E-{rng.randint(1000, 9999)}"
-    massnahme = rng.choice(MEASURES)
+    measure = rng.choice(MEASURES)
     # Ablenker: andere Person, alter (behobener) Fehlercode, verworfene Maßnahme.
     decoy_person = rng.choice([n for n in NAMES if n != person])
     decoy_code = code
     while decoy_code == code:
         decoy_code = f"E-{rng.randint(1000, 9999)}"
-    decoy_massnahme = rng.choice([m for m in MEASURES if m != massnahme])
+    decoy_measure = rng.choice([m for m in MEASURES if m != measure])
 
     fact_sents = [
         rng.choice(PERSON_TEMPLATES).format(person=person),
         rng.choice(CODE_TEMPLATES).format(code=code),
-        rng.choice(MASSNAHME_TEMPLATES).format(massnahme=massnahme),
+        rng.choice(ACTION_TEMPLATES).format(measure=measure),
         rng.choice(DECOY_PERSON_TEMPLATES).format(person=decoy_person),
         rng.choice(DECOY_CODE_TEMPLATES).format(code=decoy_code),
-        rng.choice(DECOY_MASSNAHME_TEMPLATES).format(massnahme=decoy_massnahme),
+        rng.choice(DECOY_ACTION_TEMPLATES).format(measure=decoy_measure),
     ]
     rng.shuffle(fact_sents)   # sonst stünden die echten Fakten immer vor den Ablenkern
     target = rng.randint(9200, 10800)
@@ -138,13 +138,13 @@ def _make_bericht(rng: random.Random) -> dict:
         sents.append(rng.choice(FILLER_SENTENCES))
         text = " ".join(sents)
     # Fließtext leserlich machen: alle 7 Sätze ein Absatz.
-    paras = [" ".join(sents[i:i + 7]) for i in range(0, len(sents), 7)]
-    return {"text": "\n\n".join(paras), "person": person, "code": code,
-            "massnahme": massnahme, "decoy_person": decoy_person,
-            "decoy_code": decoy_code, "decoy_massnahme": decoy_massnahme}
+    paragraphs = [" ".join(sents[i:i + 7]) for i in range(0, len(sents), 7)]
+    return {"text": "\n\n".join(paragraphs), "person": person, "code": code,
+            "measure": measure, "decoy_person": decoy_person,
+            "decoy_code": decoy_code, "decoy_measure": decoy_measure}
 
 
-def generate_berichte() -> list[dict]:
+def generate_reports() -> list[dict]:
     """Alle 30 Berichte, deterministisch (Seed 42). Ground truth für `check`."""
     rng = random.Random(42)
-    return [_make_bericht(rng) for _ in range(30)]
+    return [_make_report(rng) for _ in range(30)]

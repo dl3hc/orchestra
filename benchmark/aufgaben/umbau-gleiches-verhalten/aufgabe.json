@@ -1,7 +1,0 @@
-{
-  "name": "umbau-gleiches-verhalten",
-  "rolle": "coder",
-  "pruefbefehl": "python3 -m unittest discover",
-  "zeitlimit_s": 3600,
-  "gruppe": "zurueckgehalten"
-}

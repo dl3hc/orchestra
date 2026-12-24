@@ -1,0 +1,152 @@
+{
+ "report-01": {
+  "person": "Nadine Falk",
+  "code": "E-2824",
+  "measure": "ein wöchentliches Review"
+ },
+ "report-02": {
+  "person": "Oliver Brandt",
+  "code": "E-4295",
+  "measure": "einen regelmäßigen Schulungstermin"
+ },
+ "report-03": {
+  "person": "Nadine Falk",
+  "code": "E-5325",
+  "measure": "eine überarbeitete Backup-Strategie"
+ },
+ "report-04": {
+  "person": "Nadine Falk",
+  "code": "E-9702",
+  "measure": "ein erweitertes Monitoring"
+ },
+ "report-05": {
+  "person": "Clara Winter",
+  "code": "E-6511",
+  "measure": "ein wöchentliches Review"
+ },
+ "report-06": {
+  "person": "Anna Bergmann",
+  "code": "E-8078",
+  "measure": "ein erweitertes Monitoring"
+ },
+ "report-07": {
+  "person": "Sebastian Weiß",
+  "code": "E-3344",
+  "measure": "eine Prüfung der Zugriffsberechtigungen"
+ },
+ "report-08": {
+  "person": "Anna Bergmann",
+  "code": "E-3076",
+  "measure": "eine Vereinfachung des Prozesses"
+ },
+ "report-09": {
+  "person": "Miriam Scholz",
+  "code": "E-7229",
+  "measure": "eine Prüfung der Zugriffsberechtigungen"
+ },
+ "report-10": {
+  "person": "Philipp Adam",
+  "code": "E-1715",
+  "measure": "eine Vereinfachung des Prozesses"
+ },
+ "report-11": {
+  "person": "Miriam Scholz",
+  "code": "E-9937",
+  "measure": "einen regelmäßigen Schulungstermin"
+ },
+ "report-12": {
+  "person": "Miriam Scholz",
+  "code": "E-6121",
+  "measure": "ein erweitertes Monitoring"
+ },
+ "report-13": {
+  "person": "Sabine Vogt",
+  "code": "E-4684",
+  "measure": "einen regelmäßigen Schulungstermin"
+ },
+ "report-14": {
+  "person": "Sabine Vogt",
+  "code": "E-1356",
+  "measure": "eine Vereinfachung des Prozesses"
+ },
+ "report-15": {
+  "person": "Sabine Vogt",
+  "code": "E-5285",
+  "measure": "ein erweitertes Monitoring"
+ },
+ "report-16": {
+  "person": "Markus Ehlers",
+  "code": "E-7150",
+  "measure": "eine Vereinfachung des Prozesses"
+ },
+ "report-17": {
+  "person": "Oliver Brandt",
+  "code": "E-3321",
+  "measure": "ein erweitertes Monitoring"
+ },
+ "report-18": {
+  "person": "Miriam Scholz",
+  "code": "E-4385",
+  "measure": "eine Prüfung der Zugriffsberechtigungen"
+ },
+ "report-19": {
+  "person": "Lena Rost",
+  "code": "E-4090",
+  "measure": "eine Vereinfachung des Prozesses"
+ },
+ "report-20": {
+  "person": "Markus Ehlers",
+  "code": "E-1023",
+  "measure": "eine Vereinfachung des Prozesses"
+ },
+ "report-21": {
+  "person": "Tobias Lindner",
+  "code": "E-6210",
+  "measure": "ein erweitertes Monitoring"
+ },
+ "report-22": {
+  "person": "Jonas Krüger",
+  "code": "E-1421",
+  "measure": "eine Prüfung der Zugriffsberechtigungen"
+ },
+ "report-23": {
+  "person": "Anna Bergmann",
+  "code": "E-4963",
+  "measure": "ein erweitertes Monitoring"
+ },
+ "report-24": {
+  "person": "Clara Winter",
+  "code": "E-8029",
+  "measure": "eine überarbeitete Backup-Strategie"
+ },
+ "report-25": {
+  "person": "Philipp Adam",
+  "code": "E-8997",
+  "measure": "verpflichtende automatische Tests"
+ },
+ "report-26": {
+  "person": "Tobias Lindner",
+  "code": "E-5374",
+  "measure": "eine Dokumentationspflicht"
+ },
+ "report-27": {
+  "person": "Jonas Krüger",
+  "code": "E-6860",
+  "measure": "verpflichtende automatische Tests"
+ },
+ "report-28": {
+  "person": "Lena Rost",
+  "code": "E-5121",
+  "measure": "eine Vereinfachung des Prozesses"
+ },
+ "report-29": {
+  "person": "Lena Rost",
+  "code": "E-7562",
+  "measure": "ein erweitertes Monitoring"
+ },
+ "report-30": {
+  "person": "Oliver Brandt",
+  "code": "E-9490",
+  "measure": "eine überarbeitete Backup-Strategie"
+ }
+}

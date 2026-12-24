@@ -1,0 +1,8 @@
+{
+  "name": "oversized-brief",
+  "role": "worker",
+  "check_command": "test -r result/result.json",
+  "time_limit_s": 5400,
+  "group": "held-out",
+  "output": "result/result.json"
+}

@@ -1,0 +1,9 @@
+{
+  "name": "research-tomllib",
+  "role": "researcher",
+  "check_command": "test -r result/result.md",
+  "time_limit_s": 3600,
+  "group": "open",
+  "output": "result/result.md",
+  "needs_network": true
+}
