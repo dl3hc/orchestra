@@ -20,7 +20,7 @@ SHARED = """In every mode: what you take over, no worker gets, and vice versa. Y
 
 def mode_rules(k):
     text = RULES[orch_config.validate(k, "master.mode")]
-    budget = f"{orch_config.validate(k, 'master.budget_tokens'):,}".replace(",", ".")
+    budget = f"{orch_config.validate(k, 'master.budget_tokens'):,}"
     return f"{text.format(budget=budget)} {SHARED}"
 
 

@@ -14,7 +14,7 @@ from run_report import NAME_OK, old_pid_of, pid_alive, read_text, read_run_json,
 
 
 def belongs_to(pid, script_path, task, project):
-    """Is pid really `skript` for this task in this project? PIDs are reused, so check
+    """Does pid really run `script_path` for this task in this project? PIDs are reused, so check
     before every signal. Without /proc this cannot be determined → False."""
     try:
         with open(f"/proc/{int(pid)}/cmdline", "rb") as fh:

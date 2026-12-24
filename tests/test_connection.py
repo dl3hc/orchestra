@@ -122,7 +122,7 @@ class Master(Base):
     def test_prompt_contains_mode_without_placeholder(self):
         args, prompt = self.construct()
         self.assertIn("Mode ausgewogen", prompt)
-        self.assertIn("30.000 newly read tokens", prompt)
+        self.assertIn("30,000 newly read tokens", prompt)
         self.assertNotIn("{{", prompt)
         self.assertNotIn("--model", args)
         self.assertIn("mcp__neo4j", " ".join(args))
