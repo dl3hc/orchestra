@@ -172,7 +172,7 @@ def test_wait_no_pid_file_grace_failed(env, project, procs):
     r = run_wait(project, e)
     assert r.returncode == 1
     assert f"ORCHESTRA_FAILED {TASK}" in r.stdout
-    assert "Worker nicht gestartet" in r.stderr
+    assert "worker not started" in r.stderr
 
 
 def test_wait_timeout(env, project, procs):

@@ -1,7 +1,7 @@
 """Tests für `orchestra doctor` (Task t4-doctor).
 
 Prüfen, dass doctor einen echten Kurzaufruf an OpenCode macht (`opencode run
---standalone --agent worker "Antworte nur mit OK"`) und Startfehler als ✗ meldet:
+--standalone --agent worker "Answer only with OK"`) und Startfehler als ✗ meldet:
 Erfolg nur bei Exit 0 + stdout-Zeile "OK", Paketfehler/Timeout/falsche Antwort als
 ✗ in EINER Zeile ohne ANSI-Codes, doctor behält Exit-Code 0 und räumt den Temp-Ordner ab.
 Getestet wird das echte bin/orchestra per subprocess; `opencode` ist eine Attrappe in
@@ -90,8 +90,8 @@ def test_doctor_opencode_ok(env, tmp_path):
     env["FAKE_MODE"] = "ok"
     r = run_doctor(env)
     assert r.returncode == 0                      # doctor behält Exit-Code 0
-    assert "OpenCode-Kurzaufruf (kann bis zu 120 s dauern)" in r.stdout
-    assert re.search(r"OpenCode-Kurzaufruf: OK \(\d+\.\d s\)", r.stdout)
+    assert "Short OpenCode call (can take up to 120 s)" in r.stdout
+    assert re.search(r"Short OpenCode call: OK \(\d+\.\d s\)", r.stdout)
 
 
 def test_doctor_opencode_ok_with_dot(env):
@@ -99,24 +99,24 @@ def test_doctor_opencode_ok_with_dot(env):
     env["FAKE_MODE"] = "dot"
     r = run_doctor(env)
     assert r.returncode == 0
-    assert re.search(r"OpenCode-Kurzaufruf: OK \(\d+\.\d s\)", r.stdout)
+    assert re.search(r"Short OpenCode call: OK \(\d+\.\d s\)", r.stdout)
 
 
 def test_doctor_package_error(env):
-    """Paketfehler: ✗-Zeile beginnt exakt mit '✗ OpenCode-Kurzaufruf: <Ursache>' (kein internes
+    """Paketfehler: ✗-Zeile beginnt exakt mit '✗ Short OpenCode call: <Ursache>' (kein internes
     'no '-Präfix), Ursache enthält den Hinweis, keine ANSI-Codes in der Ursache."""
     env["FAKE_MODE"] = "pkg"
     r = run_doctor(env)
     assert r.returncode == 0                       # doctor läuft nach einem ✗ weiter
     reasons = crosses(r.stdout)
     assert any("Unsupported package" in line for line in reasons)
-    hint = [line for line in reasons if "Provider-Paket fehlt in opencode.jsonc" in line]
+    hint = [line for line in reasons if "provider package is missing in opencode.jsonc" in line]
     assert hint, f"Hinweis fehlt in: {r.stdout!r}"
     for line in hint:                                # Ursache selbst ist farbfrei
         assert "\x1b" not in line.split("✗", 1)[1].split("\x1b[0m", 1)[-1]
         assert tail_from_cross(line).startswith(
-            "✗ OpenCode-Kurzaufruf: Error: Unsupported package for ollama/qwen4_64k:latest:"
-            " — Provider-Paket fehlt in opencode.jsonc, install.sh erneut ausführen"
+            "✗ Short OpenCode call: Error: Unsupported package for ollama/qwen4_64k:latest:"
+            " — provider package is missing in opencode.jsonc, run install.sh again"
         )
 
 
@@ -129,10 +129,10 @@ def test_doctor_timeout(env):
     r = run_doctor(env)
     assert time.monotonic() - t0 < 30
     assert r.returncode == 0
-    assert "keine Antwort nach 1 s" in r.stdout
+    assert "no answer after 1 s" in r.stdout
     assert "retrying" in r.stdout and "ECONNREFUSED" in r.stdout
-    assert any(tail_from_cross(line).startswith(   # exakt '✗ OpenCode-Kurzaufruf: <Ursache>'
-        "✗ OpenCode-Kurzaufruf: keine Antwort nach 1 s; letzte stderr-Zeile:"
+    assert any(tail_from_cross(line).startswith(   # exakt '✗ Short OpenCode call: <Ursache>'
+        "✗ Short OpenCode call: no answer after 1 s; last stderr line:"
     ) for line in crosses(r.stdout))
     # Kindprozess (sleep 300) und Attrappe sind nach dem Timeout tot
     time.sleep(0.5)
@@ -143,12 +143,12 @@ def test_doctor_timeout(env):
 
 
 def test_doctor_exit0_without_ok(env):
-    """Exit-Code 0, aber keine 'OK'-Zeile → ✗ mit exakter Ursache 'Exit-Code 0'."""
+    """exit code 0, aber keine 'OK'-Zeile → ✗ mit exakter Ursache 'Exit-Code 0'."""
     env["FAKE_MODE"] = "exit0"
     r = run_doctor(env)
     assert r.returncode == 0
-    assert any("Exit-Code 0" in line for line in crosses(r.stdout))
-    assert any(tail_from_cross(line).startswith("✗ OpenCode-Kurzaufruf: Exit-Code 0")
+    assert any("exit code 0" in line for line in crosses(r.stdout))
+    assert any(tail_from_cross(line).startswith("✗ Short OpenCode call: exit code 0")
                for line in crosses(r.stdout))
 
 
@@ -158,7 +158,7 @@ def test_doctor_wrong_answer(env):
     r = run_doctor(env)
     assert r.returncode == 0
     assert any("NOT OK" in line for line in crosses(r.stdout))
-    assert any(tail_from_cross(line).startswith("✗ OpenCode-Kurzaufruf: NOT OK")
+    assert any(tail_from_cross(line).startswith("✗ Short OpenCode call: NOT OK")
                for line in crosses(r.stdout))
 
 
@@ -171,7 +171,7 @@ def test_doctor_args_contain_standalone_not_auto(env):
     assert len(run_lines) == 1, run_lines
     assert "--standalone" in run_lines[0]
     assert "--auto" not in run_lines[0]
-    assert 'Antworte nur mit OK' in run_lines[0]
+    assert 'Answer only with OK' in run_lines[0]
 
 
 def test_doctor_removes_temp_dir(env, tmp_path):
@@ -189,7 +189,7 @@ def test_doctor_skips_call_without_opencode(env):
     env["PATH"] = "/usr/bin:/bin"   # kein opencode, aber bash/python3/curl/grep vorhanden
     r = run_doctor(env)
     assert r.returncode == 0
-    assert "OpenCode-Kurzaufruf" not in r.stdout
+    assert "Short OpenCode call" not in r.stdout
 
 
 def test_doctor_reports_windows_opencode_in_wsl(env, tmp_path):
@@ -201,6 +201,6 @@ def test_doctor_reports_windows_opencode_in_wsl(env, tmp_path):
                 "PATH": f"/usr/bin:/bin:{win_bin}"})
     r = run_doctor(env)
     assert r.returncode == 0
-    assert any(tail_from_cross(line).startswith("✗ opencode ist das Windows-Programm")
+    assert any(tail_from_cross(line).startswith("✗ opencode is the Windows program")
                for line in crosses(r.stdout))
-    assert "OpenCode-Kurzaufruf" not in r.stdout
+    assert "Short OpenCode call" not in r.stdout

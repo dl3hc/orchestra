@@ -61,7 +61,7 @@ class Environment(Base):
         self.toml.write_text("[workers\n")
         r = self.cli("worker", "coder", "t", "x")
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("Konfiguration fehlerhaft", r.stderr)
+        self.assertIn("configuration is invalid", r.stderr)
 
 
 class Worker(Base):
