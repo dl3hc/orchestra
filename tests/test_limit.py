@@ -1,4 +1,4 @@
-"""Grenze für Komprimierungen: weich 3, mit wachsendem Ergebnis bis 5."""
+"""Limit for compactions: soft 3, up to 5 with a growing result."""
 import os
 import subprocess
 import sys
@@ -11,7 +11,7 @@ from run_worker import Limit, output_size
 
 
 def ende(soft, states, counter=range(1, 9)):
-    """Komprimierung, bei der abgebrochen wird; staende[0] ist der Stand vor der ersten."""
+    """Compaction at which the run is cut off; states[0] is the state before the first one."""
     it = iter(states)
     latest = [None]
 
@@ -47,7 +47,7 @@ class LimitTest(unittest.TestCase):
     def test_same_counter_not_rescored(self):
         g = Limit(3, iter(["a", "b"]).__next__)
         self.assertFalse(g.reached(4))
-        self.assertFalse(g.reached(4))   # ein dritter stand()-Aufruf würde hier scheitern
+        self.assertFalse(g.reached(4))   # a third fingerprint() call would fail here
 
 
 class StateTest(unittest.TestCase):
