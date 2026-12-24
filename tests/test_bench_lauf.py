@@ -307,3 +307,20 @@ def test_fortsetzen_mit_geaenderter_aufgabe_oder_anderem_modell(welt):
     r = welt.lauf("--wiederholungen", 2, code=FERTIG)
     assert r.returncode == 1 and "geändert" in r.stderr
     assert welt.zahl_aufrufe() == 1
+
+
+def test_opencode_config_applies_to_this_round_only(welt):
+    welt.aufgabe()
+    config = welt.tmp / "override.json"
+    config.write_text('{"compaction": {"buffer": "30%"}}')
+    code = FERTIG + "\nassert json.loads(Path('opencode.jsonc').read_text())['compaction']['buffer'] == '30%'\n" \
+                    "assert not subprocess.run(['git', 'status', '--porcelain', 'opencode.jsonc'], " \
+                    "capture_output=True, text=True).stdout"
+    r = welt.lauf("--wiederholungen", 1, "--opencode-config", config, code=code)
+    assert r.returncode == 0 and welt.werte()[0]["abgenommen_erster_versuch"], r.stderr
+    recorded = json.loads((welt.dir / "r" / "ergebnis.json").read_text())["umfeld"]["opencode_config"]
+    assert recorded == {"compaction": {"buffer": "30%"}}
+    config.write_text("[broken")
+    assert welt.lauf("--opencode-config", config).returncode == 1
+    assert welt.lauf("--wiederholungen", 2).returncode == 1   # round was started with an override
+    assert welt.zahl_aufrufe() == 1

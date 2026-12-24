@@ -837,6 +837,8 @@ def main(argv=None) -> int:
     p.add_argument("--gruppe", choices=("offen", "zurueckgehalten", "alle"), default="alle", help="nur --weg run")
     p.add_argument("--aufgaben", default=None, metavar="ORDNER",
                    help="nur --weg run: zusätzliche private Aufgaben außerhalb des Repos")
+    p.add_argument("--opencode-config", default=None, metavar="FILE",
+                   help="only --weg run: JSON merged over the installed OpenCode config, for this round only")
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("check", help="objektive Prüfung eines Tasks (a/b/c am Präfix)")

@@ -75,14 +75,28 @@ def orchestra_stand(orchestra: str) -> str | None:
     return commit + "-geaendert" if commit and _git(repo, "status", "--porcelain") else commit
 
 
-def messumfeld(orchestra: str, rolle: str | None) -> dict:
+def read_opencode_config(path: str | None) -> str | None:
+    """Text of an OpenCode config that overrides the installed one for this round only."""
+    if path is None:
+        return None
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+        if not isinstance(json.loads(text), dict):
+            raise ValueError("not a JSON object")
+    except (OSError, ValueError) as exc:
+        raise LaufFehler(f"--opencode-config {path}: {exc}") from exc
+    return text
+
+
+def messumfeld(orchestra: str, rolle: str | None, opencode_config: str | None) -> dict:
     einstellung = konfig.lade(None)
     namen = [n for n in konfig.SCHEMA if n == "workers.model" or re.fullmatch(r"workers\.roles\.\w+\.model", n)]
     return {"orchestra": orchestra_stand(orchestra),
             "modelle": {n: konfig.gueltig(einstellung, n) for n in namen},
             "kontext": konfig.gueltig(einstellung, "workers.context"),
             "max_komprimierungen": konfig.gueltig(einstellung, "workers.max_compactions"),
-            "rolle_erzwungen": rolle}
+            "rolle_erzwungen": rolle,
+            "opencode_config": json.loads(opencode_config) if opencode_config else None}
 
 
 def aufgaben_stand(aufgabe: dict) -> str:
@@ -123,7 +137,7 @@ def echte_plaetze(state_dir: str):
 # ---------------------------------------------------------------------------
 # Eine Wiederholung
 # ---------------------------------------------------------------------------
-def lege_arbeitsordner_an(aufgabe: dict, ziel: Path) -> None:
+def lege_arbeitsordner_an(aufgabe: dict, ziel: Path, opencode_config: str | None) -> None:
     ziel.mkdir(parents=True)
     quelle = aufgabe["ordner"] / "ausgangsstand"
     if quelle.is_dir():
@@ -137,6 +151,12 @@ def lege_arbeitsordner_an(aufgabe: dict, ziel: Path) -> None:
     # Nicht in .gitignore: die gehört zum Projekt des Workers.
     with open(ziel / ".git" / "info" / "exclude", "a", encoding="utf-8") as fh:
         fh.write(".orchestra/\n")
+        if opencode_config:
+            # A project file, not the environment: OpenCode's background service ignores our environment.
+            if (ziel / "opencode.jsonc").exists():
+                raise LaufFehler(f"{aufgabe['name']} has its own opencode.jsonc, --opencode-config would replace it")
+            (ziel / "opencode.jsonc").write_text(opencode_config, encoding="utf-8")
+            fh.write("/opencode.jsonc\n")
 
 
 def worker_lebt(task: str, ordner: Path) -> bool:
@@ -195,7 +215,7 @@ def bewerte(aufgabe: dict, status: str, versuche: list[dict], stati: dict,
 
 
 def wiederholung(aufgabe: dict, nummer: int, runde: Path, orchestra: str,
-                 rolle: str | None, zeitlimit: int | None) -> dict:
+                 rolle: str | None, zeitlimit: int | None, opencode_config: str | None) -> dict:
     task = f"{aufgabe['name']}-{nummer}"
     ordner, state = runde / "arbeit" / task, runde / "state"
     env = dict(os.environ, ORCHESTRA_STATE_DIR=str(state), HERDR_ENV="0", PWD=str(ordner))
@@ -203,7 +223,7 @@ def wiederholung(aufgabe: dict, nummer: int, runde: Path, orchestra: str,
     if ordner.exists():   # Rest eines abgebrochenen Benchmarks
         beende(orchestra, task, ordner, env)
         shutil.rmtree(ordner)
-    lege_arbeitsordner_an(aufgabe, ordner)
+    lege_arbeitsordner_an(aufgabe, ordner, opencode_config)
     rolle = rolle or aufgabe["rolle"]
     cmd = [orchestra, "run", rolle, task, f"@{aufgabe['ordner'] / 'auftrag.md'}",
            "--timeout", str(zeitlimit or aufgabe["zeitlimit_s"])]
@@ -296,7 +316,8 @@ def fuehre_runde_aus(args) -> int:
     aufgaben = waehle_aufgaben(args.aufgaben, args.gruppe, args.only)
     pruefe_zielordner(dir_)
     orchestra = shutil.which(os.environ.get("ORCHESTRA_BIN", "orchestra")) or ""
-    umfeld = messumfeld(orchestra, args.role)
+    opencode_config = read_opencode_config(args.opencode_config)
+    umfeld = messumfeld(orchestra, args.role, opencode_config)
     runde, echter_state = dir_ / args.round, laufprotokoll.state_dir()
     (runde / "state").mkdir(parents=True, exist_ok=True)
     pfad = runde / "ergebnis.json"
@@ -326,7 +347,7 @@ def fuehre_runde_aus(args) -> int:
                     continue
                 try:
                     with echte_plaetze(echter_state):
-                        w = wiederholung(a, nummer, runde, orchestra, args.role, args.timeout)
+                        w = wiederholung(a, nummer, runde, orchestra, args.role, args.timeout, opencode_config)
                 except LaufFehler as exc:
                     print(f"FEHLER: {exc}", file=sys.stderr, flush=True)
                     fehler += 1
