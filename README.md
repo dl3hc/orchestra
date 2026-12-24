@@ -1,318 +1,319 @@
-# Orchestra: Claude als Master, lokale Worker mit Ollama
+# Orchestra: Claude as master, local workers with Ollama
 
-**Eine Oberfläche:** `orchestra` öffnet eine Herdr-Session (Terminal-UI). Darin läuft Claude Code als Master.
-Claude plant, entscheidet, reviewt und startet für die Ausführung lokale Worker (OpenCode mit qwen4) in
-eigenen Panes. Alles ist sichtbar, jederzeit übernehmbar und übersteht SSH-Abbrüche.
+**One interface:** `orchestra` opens a Herdr session (terminal UI). Claude Code runs inside it as the master.
+Claude plans, decides, reviews, and starts local workers (OpenCode with qwen4) in their own panes to do the work.
+Everything is visible, you can take over at any time, and it survives SSH disconnects.
 
 ```
-┌──────────── Herdr (Session "orchestra") ─────────────────────────────────────┐
+┌──────────── Herdr (session "orchestra") ───────────────────────────────────────┐
 │ Pane: Claude Code = MASTER (Frontier)  │ Pane: coder  t1-…  (OpenCode, qwen4)  │
-│  plant · entscheidet · reviewt         │ Pane: researcher t2-…  (Web-Recherche)│
-│  Memory schreiben · Freigaben          │ Pane: worker t3-…                     │
-└──────────────────────────────────────────────────────────────────────────────┘
-        │ liest/schreibt                         │ liest
+│  plans · decides · reviews             │ Pane: researcher t2-…  (web research) │
+│  writes memory · approvals             │ Pane: worker t3-…                     │
+└────────────────────────────────────────────────────────────────────────────────┘
+        │ reads/writes                           │ reads
         ▼                                        ▼
    Neo4j-Memory (:8000)  ◄───────────────────────┘        Ollama (:11434) qwen4_64k
 ```
 
-| Rolle | Wer | Aufgaben |
+| Role | Who | Tasks |
 |---|---|---|
-| **Master** | Claude (Frontier) | Planung, Architektur und Design, schweres Reasoning, **Review und Freigabe jedes Worker-Ergebnisses**, Memory schreiben |
-| `coder` | OpenCode + qwen4_64k | klar spezifizierte Code-Tasks inkl. Tests |
-| `researcher` | OpenCode + qwen4_64k | Online-Recherche mit Quellenangaben |
-| `worker` | OpenCode + qwen4_64k | einfachere Aufgaben (Analyse, Doku, Skripte) |
+| **Master** | Claude (Frontier) | planning, architecture and design, heavy reasoning, **review and approval of every worker result**, writing memory |
+| `coder` | OpenCode + qwen4_64k | clearly specified code tasks, including tests |
+| `researcher` | OpenCode + qwen4_64k | online research with sources |
+| `worker` | OpenCode + qwen4_64k | simpler tasks (analysis, docs, scripts) |
 
-## Schnellstart
+## Quick start
 ```bash
-curl -fsSL https://raw.githubusercontent.com/dl3hc/orchestra/main/install.sh | bash   # installieren; prüft am Ende mit orchestra doctor
-orchestra init            # Einstellungen mit wenigen Fragen anlegen (~/.config/orchestra/config.toml)
-orchestra config check    # Konfiguration prüfen
-orchestra config apply    # in die OpenCode-Konfiguration übernehmen
-orchestra                 # im Projekt: Herdr-Session öffnen
+curl -fsSL https://raw.githubusercontent.com/dl3hc/orchestra/main/install.sh | bash   # install; checks at the end with orchestra doctor
+orchestra init            # create the settings with a few questions (~/.config/orchestra/config.toml)
+orchestra config check    # check the configuration
+orchestra config apply    # apply it to the OpenCode configuration
+orchestra                 # in the project: open the Herdr session
 ```
 
-## Installieren (Linux; Windows: in WSL2)
-Unterstützt sind Linux und Windows mit WSL2. **macOS ist nicht getestet:** `orchestra cancel` braucht /proc,
-das gibt es dort nicht. Wir versprechen macOS deshalb nicht.
+## Install (Linux; Windows: in WSL2)
+Linux and Windows with WSL2 are supported. **macOS is not tested:** `orchestra cancel` needs /proc,
+which does not exist there. That is why we do not promise macOS.
 ```bash
-curl -fsSL https://raw.githubusercontent.com/dl3hc/orchestra/main/install.sh | bash   # klont nach ~/.local/share/orchestra
-# Ollama/Memory auf einem anderen Rechner? Nur die Adressen angeben:
+curl -fsSL https://raw.githubusercontent.com/dl3hc/orchestra/main/install.sh | bash   # clones to ~/.local/share/orchestra
+# Ollama/Memory on another machine? Just give the addresses:
 curl -fsSL https://raw.githubusercontent.com/dl3hc/orchestra/main/install.sh | bash -s -- \
   --ollama http://localhost:11434 --memory http://localhost:8000/mcp/ --searxng http://localhost:8888
-# oder klassisch: git clone https://github.com/dl3hc/orchestra ~/orchestra && ~/orchestra/install.sh
+# or the classic way: git clone https://github.com/dl3hc/orchestra ~/orchestra && ~/orchestra/install.sh
 ```
-Der Installer ist idempotent, du kannst ihn also jederzeit erneut ausführen. Er
-- installiert, falls nötig, Claude Code, OpenCode und Herdr,
-- legt in Ollama `qwen4_64k` an,
-- richtet SearXNG lokal ein: per Docker, ohne nutzbares Docker als systemd-Benutzerdienst (ohne root),
-- verlinkt die Konfiguration; bestehende Dateien sichert er vorher als `*.bak-<datum>`,
-- und prüft am Ende alles mit `orchestra doctor`.
+The installer is idempotent, so you can run it again at any time. It
+- installs Claude Code, OpenCode, and Herdr if needed,
+- creates `qwen4_64k` in Ollama,
+- sets up SearXNG locally: via Docker, or without usable Docker as a systemd user service (without root),
+- links the configuration; it backs up existing files first as `*.bak-<date>`,
+- and checks everything at the end with `orchestra doctor`.
 
-**Maschinenspezifisch sind nur die drei Adressen** (Ollama, Memory, SearXNG), die du `install.sh` mitgibst.
-Der Installer trägt sie fest in `~/.config/opencode/opencode.jsonc` ein (eine Kopie der Vorlage
-`config/opencode/opencode.jsonc`) und merkt sie sich in `~/.config/orchestra/orchestra.env`.
-Alles andere ist auf allen Rechnern identisch und liegt im Repo. Nach Änderungen an der Vorlage: `install.sh` erneut ausführen.
+**Only the three addresses** (Ollama, memory, SearXNG) are machine-specific; you give them to `install.sh`.
+The installer writes them into `~/.config/opencode/opencode.jsonc` (a copy of the template
+`config/opencode/opencode.jsonc`) and saves them in `~/.config/orchestra/orchestra.env`.
+Everything else is identical on all machines and lives in the repo. After changes to the template: run `install.sh` again.
 
-**Windows:** Wie du WSL2 einrichtest, steht im nächsten Abschnitt.
+**Windows:** the next section explains how to set up WSL2.
 
-### Windows mit WSL2
-Nativ unter Windows (PowerShell) läuft orchestra nicht: Es braucht Bash und Unix-Dateisperren.
-Unter WSL2 läuft es wie unter Linux (getestet).
+### Windows with WSL2
+Orchestra does not run natively under Windows (PowerShell): it needs Bash and Unix file locks.
+Under WSL2 it runs like under Linux (tested).
 
-**WSL einrichten:** PowerShell als Administrator öffnen, dann:
+**Set up WSL:** open PowerShell as administrator, then:
 ```powershell
-wsl --install -d Ubuntu       # danach Windows neu starten
-# Ubuntu nicht auf C: ablegen? Stattdessen (braucht ein aktuelles WSL, vorher `wsl --update`):
+wsl --install -d Ubuntu       # restart Windows afterwards
+# Do not want Ubuntu on C:? Instead (needs a current WSL, run `wsl --update` first):
 wsl --install -d Ubuntu --location D:\WSL\Ubuntu
-# schon installiert? Verschieben:
+# already installed? Move it:
 wsl --shutdown
 wsl --manage Ubuntu --move D:\WSL\Ubuntu
 ```
-Ubuntu starten: Startmenü „Ubuntu“ oder `wsl -d Ubuntu` in PowerShell / Windows Terminal. Beim ersten
-Start legst du den Linux-Benutzer und das Passwort an. `wsl -d Ubuntu --cd ~` startet im Linux-Home.
+Start Ubuntu: Start menu "Ubuntu" or `wsl -d Ubuntu` in PowerShell / Windows Terminal. On the first
+start you create the Linux user and the password. `wsl -d Ubuntu --cd ~` starts in the Linux home.
 
-**Voraussetzungen in Ubuntu:** `git`, `curl`, `python3` und Node.js >= 22 (die Version aus den
-Ubuntu-Paketen ist oft zu alt). Docker ist nicht nötig: Ohne Docker läuft
-die Websuche als systemd-Benutzerdienst (systemd ist in aktuellem Ubuntu unter WSL2 an).
+**Requirements in Ubuntu:** `git`, `curl`, `python3`, and Node.js >= 22 (the version from the
+Ubuntu packages is often too old). Docker is not required: without Docker,
+the web search runs as a systemd user service (systemd is on in current Ubuntu under WSL2).
 
-**Installieren:** wie unter Linux. Ollama und Memory auf einem anderen Rechner? Nur die Adressen angeben:
+**Install:** as under Linux. Ollama and memory on another machine? Just give the addresses:
 ```bash
 curl -fsSL https://raw.githubusercontent.com/dl3hc/orchestra/main/install.sh | bash -s -- \
   --ollama http://<server>:11434 --memory http://<server>:8000/mcp/ --searxng local
-# ohne Websuche: --searxng none
+# without web search: --searxng none
 ```
-Danach `orchestra doctor`. Claude Code braucht in WSL eine eigene Anmeldung.
+Then `orchestra doctor`. Claude Code needs its own login under WSL.
 
-Unter Windows installierte Programme (`/mnt/c/…`, z. B. OpenCode per npm) zählen in WSL nicht: Sie lesen die
-Windows-Konfiguration und kennen die Worker-Rollen nicht (`Agent not found: "worker"`). Der Installer
-ignoriert sie und installiert die Linux-Versionen.
+Programs installed under Windows (`/mnt/c/…`, e.g. OpenCode via npm) do not count in WSL: they read the
+Windows configuration and do not know the worker roles (`Agent not found: "worker"`). The installer
+ignores them and installs the Linux versions.
 
-**Dienste auf einem anderen Rechner:** Lauscht das Memory dort nur auf 127.0.0.1, hole es per SSH-Tunnel
-aus WSL heran und halte ihn offen (eigenes Fenster): `ssh -N -L 8000:127.0.0.1:8000 <benutzer>@<server>`.
-Und gib install.sh dafür `--memory http://127.0.0.1:8000/mcp/` mit. WSL hat ein eigenes `~/.ssh`: Der
-Schlüssel muss dort liegen. Ein Tunnel, der unter Windows läuft, ist in WSL standardmäßig nicht über 127.0.0.1 erreichbar.
+**Services on another machine:** If memory there listens only on 127.0.0.1, bring it in via an SSH tunnel
+from WSL and keep the tunnel open (own window): `ssh -N -L 8000:127.0.0.1:8000 <user>@<server>`.
+And give install.sh `--memory http://127.0.0.1:8000/mcp/` for it. WSL has its own `~/.ssh`: the
+key must be there. A tunnel that runs under Windows is not reachable from WSL via 127.0.0.1 by default.
 
-**Dateien:** Windows-Laufwerke liegen in WSL unter `/mnt/c` und `/mnt/d`; WSL-Dateien siehst du im Explorer
-unter `\\wsl$\Ubuntu\home\<name>`. Projekte besser im Linux-Home ablegen: `/mnt/c` ist deutlich langsamer, und
-CRLF-Zeilenenden und Dateirechte machen dort eher Ärger.
+**Files:** Windows drives live in WSL under `/mnt/c` and `/mnt/d`; you see WSL files in Explorer
+at `\\wsl$\Ubuntu\home\<name>`. Better keep projects in the Linux home: `/mnt/c` is much slower, and
+CRLF line endings and file permissions cause more trouble there.
 
-## Benutzen
+## Using
 ```bash
-cd ~/projekte/mein-projekt     # im Projekt, an dem gearbeitet werden soll
-orchestra                      # Herdr öffnen (bzw. wieder verbinden)
-orchestra master               # im ersten Pane: Claude als Master (oder ctrl+b alt+c für ein neues Pane)
+cd ~/projects/my-project       # in the project to work on
+orchestra                      # open Herdr (or reconnect)
+orchestra master               # in the first pane: Claude as master (or ctrl+b alt+c for a new pane)
 ```
-Dann schreibst du Claude einfach den Auftrag, `/orchestra` musst du nicht tippen (in einem normalen `claude` geht
-`/orchestra <Auftrag>` weiterhin). Claude zerlegt den Auftrag, startet Worker in eigenen Panes und prüft deren Ergebnisse.
-Bei kritischen Schritten (push, merge, deploy, löschen) fragt es dich.
+Then just write the brief to Claude; you do not have to type `/orchestra` (in a normal `claude`,
+`/orchestra <brief>` still works). Claude breaks the brief into tasks, starts workers in their own panes, and
+checks their results. For critical steps (push, merge, deploy, delete) it asks you.
 
-| Start | Was geladen wird | Startkontext |
+| Start | What is loaded | Start context |
 |---|---|---|
-| `orchestra master` | eigener Prompt `config/claude/master.md`, Bash/Read/Edit/Write, Memory, Einstellungen und `CLAUDE.md` des Projekts | rund 18.000 Token |
-| `orchestra master --full` | zusätzlich alles aus deinem Claude Code: Nutzereinstellungen, Memory-Regeln im Volltext, Skills, Subagents, Websuche, alle Konnektoren | rund 46.000 Token und mehr |
+| `orchestra master` | own prompt `config/claude/master.md`, Bash/Read/Edit/Write, memory, settings, and the project's `CLAUDE.md` | about 18,000 tokens |
+| `orchestra master --full` | plus everything from your Claude Code: user settings, memory rules in full text, skills, subagents, web search, all connectors | about 46,000 tokens or more |
 
-Der Startkontext zählt bei **jedem** Aufruf neu, deshalb ist schlank der Standard. Am meisten sparst du mit einer
-Sitzung pro Auftrag (danach `/clear`).
+The start context counts again on **every** call, that is why lean is the default. You save the most with one
+session per brief (then `/clear`).
 
-Probleme? `orchestra doctor` zeigt, was fehlt oder nicht erreichbar ist. Am Ende macht es einen echten Kurzaufruf an
-OpenCode mit frischem Start (`--standalone`) und meldet so auch Startfehler wie „Unsupported package“. Das dauert meist
-wenige Sekunden, höchstens 120 (änderbar mit `ORCHESTRA_DOCTOR_TIMEOUT`).
+Problems? `orchestra doctor` shows what is missing or not reachable. At the end it makes a real short call to
+OpenCode with a fresh start (`--standalone`), so it also reports start errors like "Unsupported package". This
+usually takes a few seconds, at most 120 (change with `ORCHESTRA_DOCTOR_TIMEOUT`).
 
-Nützlich in Herdr: `ctrl+b alt+s` zeigt den Status aller Tasks, `ctrl+b alt+o` öffnet OpenCode direkt,
-`ctrl+b x` schließt ein Pane.
+Useful in Herdr: `ctrl+b alt+s` shows the status of all tasks, `ctrl+b alt+o` opens OpenCode directly,
+`ctrl+b x` closes a pane.
 
-**Beenden oder nur abkoppeln:**
-| Was | Wie |
+**Exit or just detach:**
+| What | How |
 |---|---|
-| Abkoppeln, alles läuft weiter (auch laufende Worker) | `ctrl+b q`, Terminal schließen geht auch |
-| Wieder verbinden | `orchestra` |
-| Komplett beenden (alle Panes, Claude, Worker) | `orchestra stop` |
-| Websuche (SearXNG) anhalten | Docker: `docker compose -f ~/.config/orchestra/searxng/compose.yml down`; Benutzerdienst: `systemctl --user disable --now orchestra-searxng` |
+| Detach, everything keeps running (also running workers) | `ctrl+b q`, closing the terminal works too |
+| Reconnect | `orchestra` |
+| Exit completely (all panes, Claude, workers) | `orchestra stop` |
+| Stop the web search (SearXNG) | Docker: `docker compose -f ~/.config/orchestra/searxng/compose.yml down`; user service: `systemctl --user disable --now orchestra-searxng` |
 
-Angefangene Worker-Tasks gehen beim Beenden nicht verloren: Ihr Stand steht in `.orchestra/<task>/handoff.md`,
-ein Neustart desselben Tasks setzt dort fort.
+Started worker tasks are not lost when you exit: their state is in `.orchestra/<task>/handoff.md`,
+and restarting the same task continues there.
 
-Jeder Auftrag läuft als eigener Hintergrundbefehl mit eigenem Ordner `.orchestra/<task>/` (Log, pid, Lauf-Status).
-Manuell starten, das macht Claude sonst automatisch:
+Every brief runs as its own background command with its own folder `.orchestra/<task>/` (log, pid, run state).
+To start one by hand (Claude normally does this for you):
 ```bash
-orchestra run coder t1-login "Implementiere …" --check "pytest -q"   # starten, warten, prüfen, Kurzbericht
-orchestra worker coder t1-login "Implementiere …"                    # nur starten
+orchestra run coder t1-login "Implement …" --check "pytest -q"   # start, wait, check, short report
+orchestra worker coder t1-login "Implement …"                    # just start
 orchestra wait t1-login
-orchestra watch t1-login     # Ausgabe live mitlesen
-orchestra status             # je Task ein Satz: wartet, läuft oder Ergebnis
-orchestra cancel t1-login    # Worker und Aufsicht beenden, auch wartende; kein Neustart
-orchestra stats              # Läufe und Kennzahlen aus dem Laufprotokoll; --task <name> filtert einen Task
+orchestra watch t1-login     # follow the output live
+orchestra status             # one sentence per task: waiting, running, or result
+orchestra cancel t1-login    # end worker and supervisor, waiting ones too; no restart
+orchestra stats              # runs and metrics from the run log; --task <name> filters one task
 ```
 
-`orchestra run` führt nach dem Worker den Befehl aus `--check` aus. Schlägt er fehl, bekommt der Worker die Ausgabe und
-bessert nach (höchstens `--retries`, Standard 2), ohne dass Claude etwas lesen muss. `--output <datei>` legt fest, wohin
-der Worker sein Ergebnis schreibt; fehlt sie am Ende, bessert er nach wie bei `--check`. `--after <task>[,<task>]` startet erst,
-wenn alle genannten Vorgänger-Tasks desselben Projekts DONE sind, sonst nicht (Exit 6). Der Kurzbericht (höchstens
-6.000 Zeichen) nennt Ergebnis, Warnungen (gelöschte Dateien, entfernte oder übersprungene Tests), geänderte Dateien und
-Handoff. Exit-Codes von `run`: 0 fertig (DONE), 1 abgestürzt (FAILED), 2 blockiert (BLOCKED), 3 Abnahme gescheitert,
-4 Zeit abgelaufen (Timeout), 5 abgebrochen (cancel), 6 übersprungen (--after: Vorgänger nicht DONE).
+`orchestra run` runs the command from `--check` after the worker. If it fails, the worker gets the output and
+tries again (at most `--retries`, default 2), without Claude having to read anything. `--output <file>` sets
+where the worker writes its result; if it is missing at the end, the worker tries again as with `--check`.
+`--after <task>[,<task>]` starts only if all named predecessor tasks of the same project are DONE, otherwise
+not (exit 6). The short report (at most 6,000 characters) names the result, warnings (deleted files, removed
+or skipped tests), changed files, and the handoff. Exit codes of `run`: 0 done (DONE), 1 crashed (FAILED),
+2 blocked (BLOCKED), 3 acceptance failed, 4 time up (timeout), 5 cancelled (cancel), 6 skipped
+(--after: predecessor not DONE).
 
-Einstellungen ansehen: `orchestra config show` zeigt jeden Wert mit seiner Quelle, `orchestra config check` meldet
-Fehler. Woher die Werte kommen, steht im Abschnitt „Konfiguration“.
+View settings: `orchestra config show` shows every value with its origin, `orchestra config check` reports
+errors. Where the values come from: the section "Configuration".
 
-## Memory (Neo4j über MCP)
-Das Memory gilt **global für alle Projekte**, kein Projektordner braucht eigene Regeln oder Docs dafür:
+## Memory (Neo4j via MCP)
+The memory is **global for all projects**; no project folder needs its own rules or docs for it:
 
-| Wer | Zugriff | Regeln kommen aus |
+| Who | Access | Where the rules come from |
 |---|---|---|
-| Master (Claude) | lesen und schreiben | `config/claude/master.md` (Kurzfassung); mit `--full` und in normalem Claude Code `~/.claude/rules/memory/*.md` |
-| Worker (OpenCode) | nur lesen (Schreibwerkzeuge sind gesperrt) | `~/.config/opencode/AGENTS.md`; Wissen schlagen sie im Handoff vor |
+| Master (Claude) | read and write | `config/claude/master.md` (short version); with `--full` and in normal Claude Code: `~/.claude/rules/memory/*.md` |
+| Worker (OpenCode) | read only (write tools are blocked) | `~/.config/opencode/AGENTS.md`; they suggest knowledge in the handoff |
 
-`install.sh` richtet das ein: Es trägt den MCP-Server `neo4j-memory` für Claude ein, kopiert die Regeln nach
-`~/.claude/rules/memory/` und hängt Hooks in `~/.claude/settings.json` an: vor Glob/Grep im Memory suchen, und
-`tools/memory_hook.py` erinnert ans Zurückschreiben. Steht nach einer Antwort ungesicherte Arbeit an, hängt die Erinnerung
-an deiner nächsten Nachricht und kostet keinen eigenen Aufruf; nur nach viel Arbeit fragt der Hook sofort nach. Endet die
-Sitzung vorher, legt er die letzten Antworten in `~/.local/state/orchestra/memory/` ab und meldet sie beim nächsten
-Start. Andere Einstellungen und Hooks
-bleiben erhalten; eine Sicherung liegt daneben als `settings.json.bak-<datum>`.
-Regeln ändern: `config/claude/rules/memory/` **und** die Kurzfassung in `config/claude/master.md` bearbeiten, dann `install.sh` erneut ausführen.
+`install.sh` sets this up: it registers the `neo4j-memory` MCP server for Claude, copies the rules to
+`~/.claude/rules/memory/`, and adds hooks to `~/.claude/settings.json`: search memory before glob/grep, and
+`tools/memory_hook.py` reminds you to write back. If unsaved work is pending after an answer, the reminder is
+attached to your next message and costs no extra call; only after a lot of work the hook asks right away. If the
+session ends first, it stores the last answers in `~/.local/state/orchestra/memory/` and reports them at the next
+start. Other settings and hooks
+stay untouched; a backup is kept next to it as `settings.json.bak-<date>`.
+Changing rules: edit `config/claude/rules/memory/` **and** the short version in `config/claude/master.md`, then run `install.sh` again.
 
-Ein Projekt braucht nur dann eine eigene `CLAUDE.md`, wenn es **projektspezifische** Konventionen hat
-(Build, Codestil); die Memory-Regeln gehören dort nicht hinein.
+A project only needs its own `CLAUDE.md` if it has **project-specific** conventions
+(build, code style); the memory rules do not belong there.
 
-## Konfiguration: welche Datei wofür
-| Was ändern? | Datei |
+## Configuration: which file for what
+| What to change? | File |
 |---|---|
-| Modell einer Rolle, Rollenbeschreibung | `config/opencode/agents/<rolle>.md` (Zeile `model:`) |
-| Neue Rolle | neue Datei `config/opencode/agents/<name>.md` |
-| Worker-Prompts: Regeln für alle (Handoff, Grenzen) | `config/opencode/AGENTS.md` |
-| Adressen dieser Maschine, Betriebsart, Worker-Grenzen | `~/.config/orchestra/orchestra.env` (legt install.sh an) und `~/.config/orchestra/config.toml` (legt `orchestra init` an) |
-| Verbotene Befehle, Modell-Kontextlimit, MCP-Werkzeuge | `config/opencode/opencode.jsonc` (Vorlage, danach `install.sh`) |
-| Master-Prompt: Ablauf, Review-Pflicht, Freigaben | `config/claude/master.md` (Standard), `config/claude/skills/orchestra/SKILL.md` (`--full` und `/orchestra`) |
-| Memory-Regeln / Memory-Hooks | `config/claude/rules/memory/` / `config/claude/memory-hooks.json` |
-| Tastenkürzel, Benachrichtigungen | `config/herdr/config.toml` |
-| GitHub-PR-Review (PR-Agent mit Claude) | `config/github/` → ins Ziel-Repo kopieren |
+| Model of a role, role description | `config/opencode/agents/<role>.md` (line `model:`) |
+| New role | new file `config/opencode/agents/<name>.md` |
+| Worker prompts: rules for all (handoff, limits) | `config/opencode/AGENTS.md` |
+| Addresses of this machine, mode, worker limits | `~/.config/orchestra/orchestra.env` (created by install.sh) and `~/.config/orchestra/config.toml` (created by `orchestra init`) |
+| Forbidden commands, model context limit, MCP tools | `config/opencode/opencode.jsonc` (template, then `install.sh`) |
+| Master prompt: workflow, review duty, approvals | `config/claude/master.md` (default), `config/claude/skills/orchestra/SKILL.md` (`--full` and `/orchestra`) |
+| Memory rules / memory hooks | `config/claude/rules/memory/` / `config/claude/memory-hooks.json` |
+| Key bindings, notifications | `config/herdr/config.toml` |
+| GitHub PR review (PR-Agent with Claude) | `config/github/` → copy into the target repo |
 
-### config.toml: Beispiel
-`orchestra init` legt `~/.config/orchestra/config.toml` an (höchstens fünf Fragen, je eine mit Vorschlag;
-Enter übernimmt den Vorschlag). Ohne Terminal werden keine Fragen gestellt; `--yes` übernimmt alle Vorschläge.
-Profile setzen nur den Kontext: `--profil klein` (32768, nicht gemessen), `mittel` (65536, gemessen, Grafikkarte
-mit 24 GB), `groß` (131072, nicht gemessen). Die Datei braucht Python 3.11 (tomllib); ohne sie läuft alles Weitere.
+### config.toml: example
+`orchestra init` creates `~/.config/orchestra/config.toml` (at most five questions, each with a suggestion;
+Enter accepts the suggestion). Without a terminal no questions are asked; `--yes` accepts all suggestions.
+Profiles only set the context: `--profil klein` (32768, not measured), `mittel` (65536, measured, 24 GB
+graphics card), `groß` (131072, not measured). The file needs Python 3.11 (tomllib); without it everything else works.
 
 ```toml
 [master]
 mode = "ausgewogen"            # sparsam | ausgewogen | schnell
 
 [workers]
-max_parallel = 1               # so viele Worker laufen gleichzeitig
+max_parallel = 1               # this many workers run at once
 model = "ollama/qwen4_64k:latest"
 context = 65536
-max_compactions = 3            # Komprimierungsgrenze, siehe unten
+max_compactions = 3            # compaction limit, see below
 timeout_minutes = 60
 
 [services]
 ollama = "http://127.0.0.1:11434"
-memory = "http://127.0.0.1:8000/mcp/"   # auch "none"
-search = "http://127.0.0.1:8888"         # auch "none"
+memory = "http://127.0.0.1:8000/mcp/"   # also "none"
+search = "http://127.0.0.1:8888"         # also "none"
 ```
 
-### Reihenfolge der Quellen
-Das Spätere gewinnt:
-1. Standardwerte (in `tools/orch_config.py`)
-2. `~/.config/orchestra/orchestra.env` — maschinenspezifische Adressen, legt install.sh an. Gilt weiter;
-   wird nur als Text gelesen (KEY=WERT), nie ausgeführt und nie geändert.
-3. `~/.config/orchestra/config.toml` — Nutzer-Konfiguration, legt `orchestra init` an.
-4. `<projekt>/.orchestra/config.toml` — Projektdatei. Darf nur `master.mode`, `workers.max_compactions` und
-   `workers.timeout_minutes` setzen; alles andere wird ignoriert und gemeldet. Grund: Ein fremdes Repository
-   soll weder Adressen noch Modelle umleiten können.
-5. Umgebungsvariablen: `ORCHESTRA_MAX_WORKERS`, `ORCHESTRA_MAX_COMPACTIONS`, `ORCHESTRA_OLLAMA_URL`,
+### Order of the sources
+The later one wins:
+1. defaults (in `tools/orch_config.py`)
+2. `~/.config/orchestra/orchestra.env` — machine-specific addresses, created by install.sh. Still applies;
+   read only as text (KEY=VALUE), never executed and never changed.
+3. `~/.config/orchestra/config.toml` — user configuration, created by `orchestra init`.
+4. `<project>/.orchestra/config.toml` — project file. May only set `master.mode`, `workers.max_compactions` and
+   `workers.timeout_minutes`; everything else is ignored and reported. Reason: a foreign repository
+   should not be able to redirect addresses or models.
+5. environment variables: `ORCHESTRA_MAX_WORKERS`, `ORCHESTRA_MAX_COMPACTIONS`, `ORCHESTRA_OLLAMA_URL`,
    `ORCHESTRA_MEMORY_URL`, `SEARXNG_URL`.
 
-Nach einer Modelländerung (oder einer Änderung, die OpenCode betrifft) `orchestra config apply` ausführen:
-es erzeugt `~/.config/opencode/opencode.jsonc` aus der Vorlage und der aktuellen Konfiguration.
+After a model change (or a change that affects OpenCode) run `orchestra config apply`:
+it generates `~/.config/opencode/opencode.jsonc` from the template and the current configuration.
 
-### Betriebsarten und Komprimierungsgrenze
-`orchestra mode [sparsam|ausgewogen|schnell]` zeigt oder ändert die Betriebsart für das aktuelle Projekt.
-Standard ist **ausgewogen**:
-| Betriebsart | Was der Master tut |
+### Modes and compaction limit
+`orchestra mode [sparsam|ausgewogen|schnell]` shows or changes the mode for the current project.
+The default is **ausgewogen** (balanced):
+| Mode | What the master does |
 |---|---|
-| sparsam | schont das Kontingent: erledigt nur Kleines selbst, wartet sonst auf die Worker |
-| ausgewogen | nutzt Wartezeiten für Unabhängiges (Abnehmen, nächste Aufträge einreihen), mit Token-Budget je Auftrag |
-| schnell | übernimmt, was andere Schritte aufhält, und verbraucht mehr Kontingent |
+| sparsam (economical) | saves quota: does only small things itself, otherwise waits for the workers |
+| ausgewogen (balanced) | uses waiting times for independent work (acceptance, queuing the next briefs), with a token budget per brief |
+| schnell (fast) | takes over what holds up other steps, and uses more quota |
 
-Das Budget (`master.budget_tokens`, Standard 30.000 neue Token je Auftrag in der Betriebsart ausgewogen) ist ein
-Startwert; der Mehrverbrauch ist noch nicht gemessen. Der Kurzbericht von `orchestra run` nennt den Verbrauch.
+The budget (`master.budget_tokens`, default 30,000 new tokens per brief in the ausgewogen mode) is a
+starting value; the extra consumption is not measured yet. The short report of `orchestra run` names the consumption.
 
-Komprimierungsgrenze: `workers.max_compactions`, Standard 3. Hält ein Worker länger als die Grenze an, gilt der
-Auftrag als zu groß und er stoppt mit BLOCKED — außer das Ergebnis wächst von einer Komprimierung zur nächsten;
-auch dann nie über 5.
+Compaction limit: `workers.max_compactions`, default 3. If a worker compacts more often than that, the
+brief counts as too large and the worker stops with BLOCKED — unless its result grows from one compaction to the
+next. Even then it stops after 5.
 
-## Kontextlänge (gemessen)
-Gemessen am Ollama-Server (GPU ~24 GB): qwen4 mit 64k Kontext liegt ganz im VRAM und schreibt schneller als mit
-128k (rund 108 tok/s); kleinere Kontexte werden durch Komprimierungen langsamer und ungenauer. Alle Tabellen:
-[docs/messwerte.md](docs/messwerte.md).
+## Context length (measured)
+Measured on the Ollama server (GPU ~24 GB): qwen4 with 64k context fits entirely in VRAM and writes faster than with
+128k (about 108 tok/s); smaller contexts become slower and less accurate through compactions. All tables:
+[docs/measurements.md](docs/measurements.md).
 
-## Parallele Worker (gemessen)
-Gemessen: Ollama arbeitet gleichzeitige Anfragen hier nacheinander ab; zwei Worker zusammen waren pro Token etwa
-10 % langsamer als einer allein. Deshalb ist ein Worker zur Zeit der Standard. Alle Tabellen:
-[docs/messwerte.md](docs/messwerte.md).
+## Parallel workers (measured)
+Measured: Ollama processes concurrent requests here one after another; two workers together were about
+10% slower per token than one alone. That is why one worker is the default for now. All tables:
+[docs/measurements.md](docs/measurements.md).
 
-## Websuche (SearXNG)
-SearXNG ist eine **Metasuchmaschine**. Es durchsucht nicht selbst das Web, sondern fragt Google, Bing,
-DuckDuckGo, Brave, Wikipedia, GitHub, StackOverflow und weitere gleichzeitig ab und führt die Treffer zusammen.
-Die Ergebnisqualität entspricht deshalb im Kern diesen Suchmaschinen, oft mit breiterer Abdeckung. Trackingfrei,
-ohne API-Key, ohne Kosten.
-Einschränkung: Die Quellen (vor allem Google) drosseln oder blockieren gelegentlich automatisierte Abfragen. Dann
-fallen einzelne Quellen zeitweise aus, und SearXNG liefert die Treffer der übrigen. Bei einem einzelnen Nutzer
-mit moderatem Volumen ist das selten ein Problem. Für sehr viele Abfragen wäre ein bezahlter Such-API-Dienst stabiler.
+## Web search (SearXNG)
+SearXNG is a **meta search engine**. It does not search the web itself; it queries Google, Bing,
+DuckDuckGo, Brave, Wikipedia, GitHub, StackOverflow and others at the same time and combines the hits.
+The result quality therefore essentially matches these search engines, often with broader coverage. No tracking,
+no API key, no cost.
+Limitation: the sources (above all Google) occasionally throttle or block automated queries. Then
+individual sources drop out for a while, and SearXNG delivers the hits of the remaining ones. For a single user
+with moderate volume this is rarely a problem. For a very large number of queries a paid search API service would be more stable.
 
-## Selbstverbesserung
-`orchestra improve [--session ID] [--nur-messen]` gleicht eine Session mit den Zielen aus `self-improvement.md` ab:
-Erstens ohne Modellaufruf messen, dann den Worker bitten zu bewerten. Es schreibt den Abgleich nach
-`<state>/verbesserung/<session>/reconciliation.md` und startet nur bei gescheiterten Läufen oder verfehlten Zielen einen
-Worker (`orchestra run worker selbstauswertung`), der Belege sammelt. Es ändert nie selbst Code oder Prompts.
-`/self-improvement` in Claude Code macht dasselbe: Der Master startet `orchestra improve` im Hintergrund, prüft
-jeden Vorschlag an seinem Beleg und legt dir höchstens drei Änderungen vor. **Jede Änderung braucht deine Freigabe.**
+## Self-improvement
+`orchestra improve [--session ID] [--nur-messen]` reconciles a session with the goals in `self-improvement.md`:
+first measure without a model call, then ask a worker to evaluate. It writes the reconciliation to
+`<state>/improvement/<session>/reconciliation.md` and, only on failed runs or missed goals, starts a
+worker (`orchestra run worker self_evaluation`) that collects evidence. It never changes code or prompts itself.
+`/self-improvement` in Claude Code does the same: the master starts `orchestra improve` in the background, checks
+every suggestion against its evidence, and proposes at most three changes to you. **Every change needs your approval.**
 
-Sind in einer Session mindestens zwei Tasks gescheitert, fordert der Kurzbericht den Master auf, die Auswertung nach
-dem letzten Task einmal zu starten.
+If at least two tasks failed in a session, the short report asks the master to run the evaluation once
+after the last task.
 
-Was automatisch passiert: Jeder Worker-Versuch wird im Laufprotokoll festgehalten (Start, Ende, Ergebnis; Datei
-`~/.local/state/orchestra/runs.jsonl`, liegt nur auf dieser Maschine). `orchestra stats` rechnet die Kennzahlen
-daraus zusammen. Einträge älter als 90 Tage werden beim Start eines Laufs entfernt. `orchestra stats --task <name>`
-zeigt nur die Läufe eines Tasks: Name exakt (kein Teiltreffer), kombinierbar mit `--session` und `--json`;
-gleichnamige Tasks aus mehreren Projekten erscheinen gemeinsam. Mit `--task` sind die Master-Token je Auftrag nicht
-messbar — die Token der Session lassen sich keinem einzelnen Task zuordnen.
+What happens automatically: every worker attempt is recorded in the run log (start, end, result; file
+`~/.local/state/orchestra/runs.jsonl`, lives only on this machine). `orchestra stats` computes the metrics
+from it. Entries older than 90 days are removed when a run starts. `orchestra stats --task <name>`
+shows only the runs of one task: name exactly (no partial match), combinable with `--session` and `--json`;
+same-named tasks from several projects appear together. With `--task` the master tokens per brief are not
+measurable — the session's tokens cannot be attributed to a single task.
 
-### Benchmark: Änderungen messen
-Ob eine Änderung an Orchestra, Modell oder Einstellungen etwas bringt, zeigt ein fester Satz von Aufgaben:
+### Benchmark: measuring changes
+Whether a change to Orchestra, the model, or the settings helps is shown by a fixed set of cases:
 
 ```bash
-python3 tools/bench_suite.py run ~/bench --round vorher       # jede Aufgabe 3-mal, über orchestra run
-python3 tools/bench_suite.py run ~/bench --round nachher      # nach der Änderung
-python3 tools/bench_suite.py vergleich ~/bench/vorher ~/bench/nachher   # oder mit --json
+python3 tools/bench_suite.py run ~/bench --round before       # each case 3 times, via orchestra run
+python3 tools/bench_suite.py run ~/bench --round after         # after the change
+python3 tools/bench_suite.py compare ~/bench/before ~/bench/after   # or with --json
 ```
 
-- **Auswahl:** `--repetitions N`, `--only name,name`, `--group offen|zurueckgehalten|alle`, `--timeout S`. Zurückgehaltene
-  Aufgaben sind zum Bestätigen da: Stimme nichts auf sie ab.
-- **Unterbrechen:** Strg-C beendet auch den laufenden Worker. Derselbe Aufruf setzt die Runde fort. Mit anderem
-  Orchestra-Stand oder anderen Einstellungen braucht es eine neue `--round`.
-- **Gleichzeitige Arbeit:** Während einer Wiederholung hält der Benchmark alle Worker-Plätze. Normale Worker warten so lange und
-  kommen zwischen zwei Wiederholungen dran. Der Benchmark schreibt in ein eigenes Laufprotokoll, `orchestra stats` bleibt unverfälscht.
-- **Ergebnisordner:** muss außerhalb jedes Git-Repos liegen, sonst sähe der Worker fremde Dateien.
-- **Nicht Messbares** steht als `null` da, nie als 0.
+- **Selection:** `--repetitions N`, `--only name,name`, `--group open|held-out|all`, `--timeout S`. Held-out
+  cases are there to confirm: do not tune to them. `--opencode-config FILE` tests other OpenCode settings for one round.
+- **Interrupting:** Ctrl-C also ends the running worker. The same call continues the round. With a different
+  Orchestra state or other settings you need a new `--round`.
+- **Concurrent work:** during a repetition the benchmark holds all worker slots. Normal workers wait that long and
+  get their turn between two repetitions. The benchmark writes to its own run log, so `orchestra stats` stays untainted.
+- **Result folder:** must lie outside every git repo, otherwise the worker would see foreign files.
+- **What is not measurable** stands as `null`, never as 0.
 
-Aufgaben liegen in `benchmark/cases/<name>/`, private in einem eigenen Ordner, den `--cases ORDNER` zusätzlich lädt:
+Cases live in `benchmark/cases/<name>/`; private ones in an extra folder that `--cases FOLDER` loads in addition:
 
-| Datei | Inhalt |
+| File | Content |
 |---|---|
-| `brief.md` | Text für den Worker |
-| `start_state/` | Dateien, mit denen jede Wiederholung frisch beginnt |
-| `case.json` | `name`, `rolle`, `pruefbefehl` (sichtbar, als `--check`; oder `null`), `zeitlimit_s`, `gruppe`; optional `ausgabe` (`--output`), `erwarteter_status` (`DONE`/`BLOCKED`), `braucht_netz` |
-| `check/check.py` | verdeckte Endprüfung, bekommt den Worker-Ordner als Argument: Exit 0 bestanden, 1 nicht bestanden, sonst Prüfung defekt |
-| `solution/` | Musterlösung, nur für die Tests der Aufgabe |
+| `brief.md` | text for the worker |
+| `start_state/` | files with which every repetition starts fresh |
+| `case.json` | `name`, `role`, `check_command` (visible, as `--check`; or `null`), `time_limit_s`, `group`; optional `output` (`--output`), `expected_status` (`DONE`/`BLOCKED`), `needs_network` |
+| `check/check.py` | hidden final check, gets the worker folder as its argument: exit 0 passed, 1 failed, otherwise check broken |
+| `solution/` | reference solution, only for the case's tests |
 
-Endprüfung und Lösung kopiert der Benchmark nie in den Worker-Ordner. Er ist aber keine Sandbox: Ein Worker, der gezielt die
-Festplatte durchsucht, könnte sie finden.
+The benchmark never copies the final check and the solution into the worker folder. But it is no sandbox: a worker that
+deliberately searches the disk could find them.
 
-## Grenzen / offen
-- **Praktisch geprüft** (Linux-Notebook, Ollama): OpenCode 2.6.4 mit qwen4_128k, Worker in eigenen Herdr-Panes
-  (v0.9.5), `orchestra worker/wait`, Memory (nur lesen), Handoff-Datei und Websuche über SearXNG (`mcp-searxng`).
-- **SearXNG:** DuckDuckGo antwortete im Test zeitweise mit einem CAPTCHA, die Suche lieferte trotzdem Treffer.
-- **Eine GPU:** Parallele Worker teilen sich Ollama und bringen kaum Tempo, siehe „Parallele Worker“.
-- **Isolation:** Worker laufen ohne Container. Destruktives sperrt die Deny-Liste in `opencode.jsonc`.
+## Limits / open
+- **Tested in practice** (Linux laptop, Ollama): OpenCode 2.6.4 with qwen4_128k, workers in their own Herdr panes
+  (v0.9.5), `orchestra worker/wait`, memory (read only), handoff file, and web search via SearXNG (`mcp-searxng`).
+- **SearXNG:** DuckDuckGo answered with a CAPTCHA at times during the test, but the search still delivered hits.
+- **One GPU:** parallel workers share Ollama and bring hardly any speed, see "Parallel workers".
+- **Isolation:** workers run without containers. The deny list in `opencode.jsonc` blocks destructive things.
