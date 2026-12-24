@@ -165,7 +165,7 @@ def read_timings(env):
 
 
 def make_fake_db(db_path, task, directory, n_compactions):
-    """Attrappen-Datenbank im OpenCode-Schema (wie tools/bench_suite.py abfragt).
+    """Attrappen-Datenbank im OpenCode-Schema.
 
     time_created bewusst in der Zukunft (+5 s): run_worker zählt nur Sitzungen ab seinem
     Startzeitpunkt; die Zeile wird hier VOR dem Lauf eingefügt. directory muss dem

@@ -1,4 +1,4 @@
-"""Benchmark-Lauf über `orchestra run` (bench_suite.py run, Standardweg).
+"""Benchmark-Lauf über `orchestra run` (bench_suite.py run).
 
 Jede Wiederholung bekommt einen frischen Worker-Ordner aus `ausgangsstand/`, läuft mit eigenem
 ORCHESTRA_STATE_DIR und wird danach von einer Endprüfung außerhalb des Worker-Ordners bewertet.

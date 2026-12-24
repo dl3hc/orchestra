@@ -27,7 +27,7 @@ from bench_aufgaben import (  # noqa: E402
     lade_aufgaben,
     loesung_anwenden,
 )
-import bench_suite  # noqa: E402  (generate_berichte als Ground Truth)
+import bench_reports  # noqa: E402  (generate_berichte als Ground Truth)
 
 ERWARTETE_NAMEN = {"intervalle", "recherche-tomllib", "berichte-auswerten"}
 
@@ -425,7 +425,7 @@ def test_loesung_anwenden_ohne_loesung_ordner_macht_nichts(tmp_path):
 def test_berichte_gleich_generate_berichte():
     """Die 30 ausgegebenen Berichte sind exakt generate_berichte() (Seed 42)."""
     docs = REPO_AUFGABEN / "berichte-auswerten" / "ausgangsstand" / "docs"
-    berichte = bench_suite.generate_berichte()
+    berichte = bench_reports.generate_berichte()
     assert len(berichte) == 30
     dateien = sorted(docs.glob("bericht-*.md"))
     assert len(dateien) == 30
@@ -438,7 +438,7 @@ def test_loesung_der_berichte_aufgabe_ist_korrekt():
     """Die Lösung von berichte-auswerten enthält 90/90 richtige Felder."""
     ergebnis = REPO_AUFGABEN / "berichte-auswerten" / "loesung" / "ergebnis" / "result.json"
     bekommen = json.loads(ergebnis.read_text(encoding="utf-8"))
-    erwartet = {f"bericht-{i:02d}": b for i, b in enumerate(bench_suite.generate_berichte(), start=1)}
+    erwartet = {f"bericht-{i:02d}": b for i, b in enumerate(bench_reports.generate_berichte(), start=1)}
     assert set(bekommen) == set(erwartet)
     richtig = 0
     for key, fakt in erwartet.items():

@@ -329,8 +329,8 @@ def kennzahlen(alle, master_log=None, task_filter=None):
         fertig = {(v.get("projekt"), v.get("task")) for v in versuche
                   if v.get("status") == "DONE" and v.get("abnahme") != "fehler"}
         try:
-            from bench_suite import _claude_log_stats
-            gelesen = _claude_log_stats(master_log, 0, float("inf"))
+            from claude_log import claude_log_stats
+            gelesen = claude_log_stats(master_log, 0, float("inf"))
         except (ImportError, OSError):
             gelesen = None
         if not fertig:

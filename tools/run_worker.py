@@ -14,7 +14,7 @@ Ablauf (Auftrag t6-run):
    starten; Text msg unverändert wie im bisherigen `_run`; stdout/stderr ungepuffert
    durchreichen.
 4. Komprimierungen überwachen: alle ORCHESTRA_POLL (Standard 5) Sekunden die OpenCode-Datenbank
-   nur lesend abfragen (Pfad wie in tools/bench_suite.py, überschreibbar per
+   nur lesend abfragen (Pfad überschreibbar per
    ORCHESTRA_OPENCODE_DB). Nur Sitzungen nach dem Start dieses Laufs (title==task,
    directory==Projektordner) plus deren Kinder; Nachrichten mit type "compaction" zählen.
    Mehr als ORCHESTRA_MAX_COMPACTIONS (Standard 3) → nur weiter, solange das Ergebnis von einer
@@ -286,7 +286,7 @@ def db_stats(db_path, task, project, start_ms):
 
     Nur Sitzungen, die nach start_ms angelegt wurden (title==task, directory==Projektordner),
     plus deren Kinder (parent_id, rekursiv). Jeder Fehler (Datei fehlt, gesperrt, anderes
-    Schema) → (0, None, None), nie ein Abbruch. Token/Berechnung wie in tools/bench_suite.py:
+    Schema) → (0, None, None), nie ein Abbruch. Token/Berechnung:
     ctx = input + cache.read + cache.write + output + reasoning."""
     try:
         con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)

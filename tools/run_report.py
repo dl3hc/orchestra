@@ -565,8 +565,8 @@ def master_zeile(einstellung, beginn_ms):
     if not log:
         return zeile
     try:
-        from bench_suite import _claude_log_stats
-        neu = _claude_log_stats(log, beginn_ms, float("inf"))["new"]
+        from claude_log import claude_log_stats
+        neu = claude_log_stats(log, beginn_ms, float("inf"))["new"]
     except Exception:
         return zeile
     zeile += f" | Master hat währenddessen {neu} Token neu gelesen"

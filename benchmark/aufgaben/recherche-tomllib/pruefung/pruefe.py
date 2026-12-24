@@ -3,7 +3,7 @@
 
 Aufruf: `pruefe.py <worker-ordner>`. Prüft, dass `ergebnis/result.md` im
 Worker-Ordner mindestens 3 Quellen-URLs von mindestens 2 verschiedenen
-Websites enthält (Kriterien wie check_b in tools/bench_suite.py, ohne die
+Websites enthält (ohne im Auftrag die
 Kriterien zu nennen). Schreibt nichts in den Worker-Ordner.
 Exit: 0 bestanden, 1 nicht bestanden. Nur Python-Standardbibliothek.
 """

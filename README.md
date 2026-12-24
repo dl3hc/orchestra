@@ -296,7 +296,6 @@ python3 tools/bench_suite.py vergleich ~/bench/vorher ~/bench/nachher   # oder m
   kommen zwischen zwei Wiederholungen dran. Der Benchmark schreibt in ein eigenes Laufprotokoll, `orchestra stats` bleibt unverfälscht.
 - **Ergebnisordner:** muss außerhalb jedes Git-Repos liegen, sonst sähe der Worker fremde Dateien.
 - **Nicht Messbares** steht als `null` da, nie als 0.
-- **Bisheriger Weg:** `--weg worker` (nach `setup`) startet wie früher `orchestra worker` ohne Abnahme und Nachbessern.
 
 Aufgaben liegen in `benchmark/aufgaben/<name>/`, private in einem eigenen Ordner, den `--aufgaben ORDNER` zusätzlich lädt:
 
@@ -317,5 +316,3 @@ Festplatte durchsucht, könnte sie finden.
 - **SearXNG:** DuckDuckGo antwortete im Test zeitweise mit einem CAPTCHA, die Suche lieferte trotzdem Treffer.
 - **Eine GPU:** Parallele Worker teilen sich Ollama und bringen kaum Tempo, siehe „Parallele Worker“.
 - **Isolation:** Worker laufen ohne Container. Destruktives sperrt die Deny-Liste in `opencode.jsonc`.
-
-Der frühere Python/LangGraph-Prototyp liegt mit Begründung und Tests in `legacy/langgraph-orchestrator/`.
