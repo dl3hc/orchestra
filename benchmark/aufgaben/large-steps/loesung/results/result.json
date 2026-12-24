@@ -1,0 +1,42 @@
+{
+  "handbook-1": {
+    "owner": "Felix Brandt",
+    "go_live": "2025-01-16",
+    "region": "Old Town"
+  },
+  "handbook-2": {
+    "owner": "Alice Moreno",
+    "go_live": "2025-08-29",
+    "region": "Northern Harbour"
+  },
+  "handbook-3": {
+    "owner": "Daniel Novak",
+    "go_live": "2025-06-09",
+    "region": "Eastern Ridge"
+  },
+  "handbook-4": {
+    "owner": "Isla Romero",
+    "go_live": "2025-07-06",
+    "region": "Northern Harbour"
+  },
+  "handbook-5": {
+    "owner": "Felix Brandt",
+    "go_live": "2025-01-25",
+    "region": "Old Town"
+  },
+  "handbook-6": {
+    "owner": "Emma Larsen",
+    "go_live": "2025-03-02",
+    "region": "Northern Harbour"
+  },
+  "handbook-7": {
+    "owner": "Daniel Novak",
+    "go_live": "2025-07-15",
+    "region": "Western Plains"
+  },
+  "handbook-8": {
+    "owner": "Chloe Dubois",
+    "go_live": "2025-03-20",
+    "region": "Old Town"
+  }
+}
