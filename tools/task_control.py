@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""`orchestra status` und `orchestra cancel <task>`, aufgerufen im Projektordner.
+"""`orchestra status` and `orchestra cancel <task>`, called in the project folder.
 
-Grundlage: .orchestra/<task>/run.json (von tools/run_report.py), pid (von tools/run_worker.py) und handoff.md.
-Nur Python-Standardbibliothek."""
+Based on: .orchestra/<task>/run.json (from tools/run_report.py), pid (from tools/run_worker.py) and handoff.md.
+Python standard library only."""
 import os
 import re
 import signal
@@ -14,8 +14,8 @@ from run_report import NAME_OK, old_pid_of, pid_alive, read_text, read_run_json,
 
 
 def belongs_to(pid, script_path, task, project):
-    """Ist pid wirklich `skript` für diesen Task in diesem Projekt? PIDs werden wiederverwendet, deshalb
-    vor jedem Signal prüfen. Ohne /proc lässt es sich nicht feststellen → False."""
+    """Is pid really `skript` for this task in this project? PIDs are reused, so check
+    before every signal. Without /proc this cannot be determined → False."""
     try:
         with open(f"/proc/{int(pid)}/cmdline", "rb") as fh:
             args = fh.read().decode(errors="replace").split("\0")
@@ -37,19 +37,19 @@ def _wait_for_end(pid, seconds):
 def cancel(task, project):
     dir_ = os.path.join(project, ".orchestra", task)
     if not NAME_OK.match(task) or not os.path.isdir(dir_):
-        print(f"orchestra: unbekannter Task: {task}", file=sys.stderr)
+        print(f"orchestra: unknown task: {task}", file=sys.stderr)
         return 1
     run_call = read_run_json(run_json_path(project, task)) or {}
     has_ended = False
-    # Erst die Aufsicht `run`, sonst startet sie den Worker neu.
+    # First the supervisor `run`, otherwise it restarts the worker.
     pid = run_call.get("pid")
     if run_call.get("status") in ("waiting", "running") and belongs_to(pid, "run_report.py", task, project):
         os.kill(pid, signal.SIGUSR1)
         if not _wait_for_end(pid, 10):
-            print(f"orchestra: Aufsicht (pid {pid}) reagiert nicht, nichts weiter beendet", file=sys.stderr)
+            print(f"orchestra: supervisor (pid {pid}) does not respond, nothing else cancelled", file=sys.stderr)
             return 1
         has_ended = True
-    # Dann der Worker. War `run` gerade beim Start, erscheint seine pid-Datei erst gleich.
+    # Then the worker. If `run` was just starting, its pid file only appears shortly.
     ende = time.monotonic() + (3 if has_ended and run_call["status"] == "running" else 0)
     while True:
         pid = old_pid_of(dir_)
@@ -57,7 +57,7 @@ def cancel(task, project):
             pid = int(pid)
             os.kill(pid, signal.SIGTERM)
             if not _wait_for_end(pid, 20):
-                print(f"orchestra: Worker (pid {pid}) reagiert nicht", file=sys.stderr)
+                print(f"orchestra: worker (pid {pid}) does not respond", file=sys.stderr)
                 return 1
             run_id = run_log.run_info(dir_).get("id")
             if run_id:
@@ -69,15 +69,15 @@ def cancel(task, project):
             break
         time.sleep(0.1)
     if not has_ended:
-        print(f"orchestra: Task {task} läuft nicht, nichts zu beenden", file=sys.stderr)
+        print(f"orchestra: task {task} is not running, nothing to cancel", file=sys.stderr)
         return 1
-    print(f"Task {task} abgebrochen. Der bisherige Stand bleibt liegen.")
+    print(f"Task {task} cancelled. The state so far is kept.")
     return 0
 
 
 def _since(worker_time):
     minutes = int(max(0, time.time() - (worker_time or time.time())) // 60)
-    return "seit weniger als einer Minute" if minutes < 1 else f"seit {minutes} min"
+    return "less than a minute" if minutes < 1 else f"{minutes} min"
 
 
 def sentence(task, project):
@@ -90,31 +90,31 @@ def sentence(task, project):
         if status == "waiting":
             open_items = [v for v in run_call.get("predecessor") or []
                      if (read_run_json(run_json_path(project, v)) or {}).get("status") != "DONE"]
-            return f"wartet {_since(worker_time)} auf " + (", ".join(open_items) if open_items else "einen freien Platz im Projekt")
+            return f"waiting {_since(worker_time)} for " + (", ".join(open_items) if open_items else "a free slot in the project")
         if worker_exists:
-            return f"läuft {_since(worker_time)}" if is_started else f"wartet {_since(worker_time)} auf einen freien Worker-Platz"
-        return f"läuft {_since(worker_time)}, Abnahme oder Neustart"
+            return f"running for {_since(worker_time)}" if is_started else f"waiting {_since(worker_time)} for a free worker slot"
+        return f"running for {_since(worker_time)}, acceptance or restart"
     if worker_exists:
-        return "läuft" if is_started else "wartet auf einen freien Worker-Platz"
+        return "running" if is_started else "waiting for a free worker slot"
     if status in ("waiting", "running"):
-        return "unerwartet beendet"
+        return "unexpectedly ended"
     if status:
         return f"{status}" + (f": {run_call['reason']}" if run_call.get("reason") else "")
-    # Ohne run.json (direkt mit `orchestra worker` gestartet oder älterer Lauf) zählen Log und Prozess. Der
-    # Handoff bleibt bei Abbruch oder Komprimierungsgrenze auf „in Arbeit" stehen.
+    # Without run.json (started directly with `orchestra worker` or an older run) count log and process. The
+    # handoff stays at "in progress" on cancel or at the compaction limit.
     pid = old_pid_of(dir_)
     if pid and (os.path.isdir("/proc/self") or not run_log._alive(int(pid) if pid.isdigit() else 0)):
         messages = re.findall(rf"ORCHESTRA_(DONE|BLOCKED) {re.escape(task)}", read_text(os.path.join(dir_, "log.txt")))
-        return messages[-1] if messages else "beendet ohne Abschlussmeldung"
+        return messages[-1] if messages else "ended without a final message"
     header = (read_text(os.path.join(dir_, "handoff.md")).splitlines() or [""])[0]
-    return header.partition("— ")[2] or "nicht gestartet"
+    return header.partition("— ")[2] or "not started"
 
 
 def status(project):
     base_dir = os.path.join(project, ".orchestra")
     tasks = sorted(t for t in os.listdir(base_dir) if os.path.isdir(os.path.join(base_dir, t))) if os.path.isdir(base_dir) else []
     if not tasks:
-        print(f"(keine Tasks in {base_dir})")
+        print(f"(no tasks in {base_dir})")
     for t in tasks:
         print(f"{t:<28} {sentence(t, project)}")
     return 0

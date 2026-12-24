@@ -1,6 +1,6 @@
-"""Abhängigkeiten (--after), Abbruch (cancel), Status und Zeitlimit von `orchestra run`.
+"""Dependencies (--after), cancellation (cancel), status and time limit of `orchestra run`.
 
-Die Klassen sind unabhängig und lassen sich gleichzeitig ausführen, z. B. `python3 -m unittest tests.test_ablauf.Kette`."""
+The classes are independent and can be run at the same time, e.g. `python3 -m unittest tests.test_ablauf.Kette`."""
 import os
 import subprocess
 import sys
@@ -14,7 +14,7 @@ ORCHESTRA = str(REPO / "bin" / "orchestra")
 sys.path.insert(0, str(REPO / "tools"))
 from task_control import belongs_to
 
-# Verhalten je Task-Name: long* hangs, short* takes 3 s, crash* crashes, everything else is done at once.
+# Behavior per task name: long* hangs, short* takes 3 s, crash* crashes, everything else is done at once.
 OPENCODE = r'''#!/bin/bash
 t=$(printf '%s\n' "$@" | grep task.md | head -1); t=$(basename "$(dirname "$t")")
 case $t in long*) sleep 47;; short*) sleep 3;; crash*) echo "Error: Compaction summary reached the output token limit"; exit 1;; esac
@@ -61,15 +61,15 @@ class Base(unittest.TestCase):
             if text in line:
                 return
             time.sleep(0.2)
-        self.fail(f"{task}: {text!r} nicht erreicht, zuletzt {line!r}")
+        self.fail(f"{task}: {text!r} not reached, last {line!r}")
 
 
 class Chain(Base):
     def test_successor_starts_only_after_acceptance(self):
         a = self.run_("short1", "--check", "sleep 2; date +%s.%N > ende1")
-        self.wait_for_status("short1", "läuft")
+        self.wait_for_status("short1", "running")
         b = self.run_("ok", "--after", "short1")
-        self.wait_for_status("ok", "auf short1")
+        self.wait_for_status("ok", "for short1")
         self.assertEqual(self.ende(a)[1], 0)
         self.assertEqual(self.ende(b)[1], 0)
         self.assertGreater(float((self.p / "ok.txt").read_text()), float((self.p / "ende1").read_text()))
@@ -78,7 +78,7 @@ class Chain(Base):
         self.assertEqual(self.ende(self.run_("crash", "--retries", "0"))[1], 1)
         text, rc = self.ende(self.run_("n1", "--after", "crash"))
         self.assertEqual((text.splitlines()[0], rc), ("ORCHESTRA_SKIPPED n1", 6))
-        self.assertIn("crash endete mit FAILED", text)
+        self.assertIn("crash ended with FAILED", text)
         self.assertEqual(self.ende(self.run_("n2", "--after", "n1"))[1], 6)
         self.assertFalse((self.p / "n1.txt").exists())
 
@@ -90,21 +90,21 @@ class Chain(Base):
 class Cancelled(Base):
     def test_running_worker(self):
         a = self.run_("long1")
-        self.wait_for_status("long1", "läuft")
+        self.wait_for_status("long1", "running")
         b = self.run_("n", "--after", "long1")
-        self.wait_for_status("n", "auf long1")
-        self.assertIn("läuft schon", self.ende(self.run_("long1"))[0])
+        self.wait_for_status("n", "for long1")
+        self.assertIn("already running", self.ende(self.run_("long1"))[0])
         time.sleep(1)
         self.assertEqual(self.cli("cancel", "long1")[1], 0)
         self.assertEqual(self.ende(a), ("ORCHESTRA_CANCELLED long1\n", 5))
         self.assertEqual(self.ende(b)[1], 6)
         time.sleep(0.5)
         rest = subprocess.run(["pgrep", "-f", str(self.t)], capture_output=True, text=True).stdout.split()
-        self.assertEqual(rest, [], "Prozesse des abgebrochenen Laufs leben noch")
+        self.assertEqual(rest, [], "Processes of the cancelled run are still alive")
         self.assertIn("CANCELLED", self.cli("stats")[0])
         text, rc = self.cli("cancel", "long1")
         self.assertEqual(rc, 1)
-        self.assertIn("läuft nicht", text)
+        self.assertIn("is not running", text)
         self.assertEqual(self.cli("cancel", "gibtsnicht")[1], 1)
 
     def test_foreign_pid_not_recognized_as_own(self):
@@ -115,7 +115,7 @@ class Cancelled(Base):
 class CancelledAcceptance(Base):
     def test_acceptance_ends_including_child_process(self):
         a = self.run_("ok", "--check", "sleep 53")
-        self.wait_for_status("ok", "Abnahme")
+        self.wait_for_status("ok", "acceptance")
         self.assertEqual(self.cli("cancel", "ok")[1], 0)
         self.assertEqual(self.ende(a)[1], 5)
         time.sleep(0.3)
@@ -124,7 +124,7 @@ class CancelledAcceptance(Base):
 
 class Evidence(Base):
     def test_previous_log_remains_and_cause_in_the_run_log(self):
-        self.ende(self.run_("crash", "--retries", "1"))   # Absturz, ein Neustart
+        self.ende(self.run_("crash", "--retries", "1"))   # crash, one restart
         d = self.p / ".orchestra" / "crash"
         self.assertIn("Compaction summary", (d / "log-previous.txt").read_text())
         self.assertEqual(self.cli("stats")[0].count("FAILED (summary_too_long)"), 2)
@@ -134,10 +134,10 @@ class ResultFile(Base):
     def test_missing_file_is_a_failed_acceptance(self):
         text, rc = self.ende(self.run_("ok", "--output", "mein bericht.md", "--retries", "0"))
         self.assertEqual(rc, 3)
-        self.assertIn("Ergebnisdatei fehlt oder ist leer: " + str(self.p / "mein bericht.md"), text)
+        self.assertIn("Result file missing or empty: " + str(self.p / "mein bericht.md"), text)
 
     def test_existing_file_and_own_acceptance(self):
-        self.assertEqual(self.ende(self.run_("ok", "--output", "ok.txt"))[1], 0)   # schreibt das Schein-opencode
+        self.assertEqual(self.ende(self.run_("ok", "--output", "ok.txt"))[1], 0)   # the fake opencode writes it
         self.assertEqual(self.ende(self.run_("ok", "--output", "ok.txt", "--check", "false", "--retries", "0"))[1], 3)
 
 
@@ -147,11 +147,11 @@ class Slot(Base):
         long = self.run_("long", cwd=other_dir)
         time.sleep(1)
         wait_proc = self.run_("ok", "--timeout", "4")
-        self.wait_for_status("ok", "Worker-Platz")
+        self.wait_for_status("ok", "worker slot")
         time.sleep(5)
         self.assertIsNone(wait_proc.poll())
         route = self.run_("route")
-        self.wait_for_status("route", "Platz im Projekt")
+        self.wait_for_status("route", "slot in the project")
         self.assertEqual(self.cli("cancel", "route")[1], 0)
         self.assertEqual(self.ende(route)[1], 5)
         self.assertEqual(self.cli("cancel", "long", cwd=other_dir)[1], 0)
@@ -160,9 +160,9 @@ class Slot(Base):
 
 
 class StatusWithoutRunJson(Base):
-    """Läufe ohne run.json: direkt mit `orchestra worker` gestartet oder von vor dessen Einführung."""
+    """Runs without run.json: started directly with `orchestra worker` or from before its introduction."""
 
-    def create(self, task, log=None, pid="999999999", handoff="in Arbeit"):
+    def create(self, task, log=None, pid="999999999", handoff="in progress"):
         d = self.p / ".orchestra" / task
         d.mkdir(parents=True)
         (d / "handoff.md").write_text(f"# {task} — Status: {handoff}\n")
@@ -177,7 +177,7 @@ class StatusWithoutRunJson(Base):
         return next(z.split(None, 1)[1] for z in collected.splitlines() if z.split()[:1] == [task])
 
     def test_final_message_in_log_takes_precedence_over_handoff(self):
-        self.create("boundary", "orchestra: 6 Komprimierungen\nORCHESTRA_BLOCKED boundary\n")
+        self.create("boundary", "orchestra: 6 compactions\nORCHESTRA_BLOCKED boundary\n")
         self.create("good", "ORCHESTRA_DONE good\n")
         self.create("zuletzt", "ORCHESTRA_DONE zuletzt\nORCHESTRA_BLOCKED zuletzt\n")
         self.assertEqual(self.line("boundary"), "BLOCKED")
@@ -185,11 +185,11 @@ class StatusWithoutRunJson(Base):
         self.assertEqual(self.line("zuletzt"), "BLOCKED")
 
     def test_dead_process_without_message_not_working(self):
-        self.create("tot", "Error: abgestürzt\n")
+        self.create("tot", "Error: crashed\n")
         self.create("ohnelog")
-        self.create("fremd", "", pid=str(os.getpid()))   # pid inzwischen von einem anderen Prozess benutzt
+        self.create("fremd", "", pid=str(os.getpid()))   # the pid is meanwhile used by another process
         for task in ("tot", "ohnelog", "fremd"):
-            self.assertEqual(self.line(task), "beendet ohne Abschlussmeldung")
+            self.assertEqual(self.line(task), "ended without a final message")
 
     def test_without_pid_handoff_stays(self):
         self.create("nurhandoff", pid=None, handoff="finished")

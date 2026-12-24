@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Betriebsart des Masters: `orchestra mode [sparsam|ausgewogen|schnell]`.
+"""Master mode: `orchestra mode [sparsam|ausgewogen|schnell]`.
 
-Zeigt oder ändert `master.mode` für das aktuelle Projekt (.orchestra/config.toml) und gibt die Regeln aus,
-nach denen der Master ab dann arbeitet. tools/run_master.py setzt dieselben Regeln in den Master-Prompt ein.
-Nur Python-Standardbibliothek."""
+Shows or changes `master.mode` for the current project (.orchestra/config.toml) and prints the rules the master
+works by from then on. tools/run_master.py embeds the same rules into the master prompt.
+Python standard library only."""
 import os
 import re
 import sys
@@ -11,11 +11,11 @@ import sys
 import orch_config
 
 RULES = {
-    "sparsam": """**Betriebsart sparsam:** Dein Kontingent geht vor. Selbst erledigst du nur Kleines, das in ein bis zwei Aufrufen mit zusammen höchstens etwa 100 Zeilen Ausgabe sicher fertig ist (eine Stelle ändern, einen Status abfragen). Reicht das nicht, vergib, was noch offen ist. Während ein Worker läuft, wartest du auf seine Meldung.""",
-    "ausgewogen": """**Betriebsart ausgewogen:** Du wartest nicht untätig. Während ein Worker läuft, erledigst du etwas, das nicht von ihm abhängt und keine seiner Dateien berührt: ein fertiges Ergebnis abnehmen, den nächsten Auftrag schreiben und einreihen, eine offene Entscheidung klären, eine kleine, klar umrissene Änderung samt Prüfung. Umfangreiches Lesen, Recherche und Fleißarbeit bleiben beim Worker. Dein Budget dafür sind etwa {budget} neu gelesene Token je Auftrag; der Kurzbericht nennt den Verbrauch. Ist es verbraucht oder gibt es nichts Sinnvolles, warte.""",
-    "schnell": """**Betriebsart schnell:** Die Gesamtdauer geht vor. Was andere Schritte aufhält, erledigst du selbst, auch wenn es mehr Kontingent kostet. Worker bekommen gleichzeitig Zuarbeit, die niemanden aufhält: Tests, Dokumentation, Recherche, Gegenprüfung, Durchsicht großer Mengen.""",
+    "sparsam": """**Mode sparsam:** Your quota comes first. You do only small things yourself that you can reliably finish in one or two calls with at most about 100 lines of output in total (change one place, query a status). If that is not enough, assign what is still open. While a worker runs, you wait for its message.""",
+    "ausgewogen": """**Mode ausgewogen:** You do not wait idle. While a worker runs, you do something that does not depend on it and touches none of its files: accept a finished result, write and queue the next brief, clarify an open decision, make a small, clearly scoped change with its check. Extensive reading, research and grunt work stay with the worker. Your budget for this is about {budget} newly read tokens per brief; the short report names the usage. If it is used up or there is nothing useful to do, wait.""",
+    "schnell": """**Mode schnell:** Total duration comes first. What blocks other steps, you do yourself, even if it costs more quota. Workers get supporting work at the same time that blocks nobody: tests, documentation, research, cross-checks, reviewing large volumes.""",
 }
-SHARED = """In jeder Betriebsart gilt: Was du übernimmst, bekommt kein Worker, und umgekehrt. Du und ein laufender Worker ändern nie dieselbe Datei."""
+SHARED = """In every mode: what you take over, no worker gets, and vice versa. You and a running worker never change the same file."""
 
 
 def mode_rules(k):
@@ -25,7 +25,7 @@ def mode_rules(k):
 
 
 def set_mode(name, project):
-    """master.mode in .orchestra/config.toml setzen, alles andere in der Datei bleibt stehen."""
+    """Set master.mode in .orchestra/config.toml; everything else in the file stays."""
     path = os.path.join(project, ".orchestra", "config.toml")
     text = ""
     if os.path.exists(path):
@@ -51,7 +51,7 @@ def main(argv):
         print(f"usage: orchestra mode [{'|'.join(RULES)}]", file=sys.stderr)
         return 2
     previous = orch_config.load_config(project)
-    if any(m["key"] is None for m in previous.errors):   # unlesbare Datei nicht umschreiben
+    if any(m["key"] is None for m in previous.errors):   # do not overwrite an unreadable file
         for m in previous.errors:
             print(f"ERROR: {m['text']}", file=sys.stderr)
         return 1

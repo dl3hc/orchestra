@@ -529,7 +529,7 @@ def wait_for_predecessor(predecessor, project):
                     remaining.append(name)      # lebt noch: weiterschauen
                     continue
                 return name, f"Vorgänger {name} ist nicht mehr aktiv (PID tot oder wiederverwendet) — gilt als gescheitert", "failed"
-            return name, f"Vorgänger {name} endete mit {status}", "failed"
+            return name, f"Predecessor {name} ended with {status}", "failed"
         open_items = remaining
         if open_items:
             time.sleep(1)
@@ -673,7 +673,7 @@ def main(argv):
 
     so_far = read_run_json(run_json_path(project, task)) or {}
     if so_far.get("status") in ("waiting", "running") and pid_alive(so_far.get("pid")):
-        print(f"orchestra: Task {task} läuft schon (abbrechen: orchestra cancel {task})", file=sys.stderr)
+        print(f"orchestra: Task {task} is already running (cancel: orchestra cancel {task})", file=sys.stderr)
         return 2
 
     # run.json: dieser Lauf steht in Wartung (pid = run_report selbst). Ein Signal darf
@@ -715,7 +715,7 @@ def main(argv):
 
     if output:   # die verlangte Datei gehört zur Abnahme: fehlt sie, bessert der Worker nach
         file = shlex.quote(output)
-        is_missing = shlex.quote(f"Ergebnisdatei fehlt oder ist leer: {os.path.join(project, output)}")
+        is_missing = shlex.quote(f"Result file missing or empty: {os.path.join(project, output)}")
         check_code = f"test -s {file} || {{ echo {is_missing}; exit 1; }}"
         check_cmd = f"{check_code}; {check_cmd}" if check_cmd else check_code
 
