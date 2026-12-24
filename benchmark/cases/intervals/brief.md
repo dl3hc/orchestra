@@ -1,10 +1,10 @@
-# Auftrag: intervals.py
+# Task: intervals.py
 
-Lege `intervals.py` an mit `merge(intervals)` (Liste von (start, end)-Tupeln,
-überlappende und sich berührende Intervalle zusammenfassen, sortiert zurückgeben,
-Eingabe nicht verändern, start > end löst ValueError aus) und
-`total_length(intervals)` (Gesamtlänge ohne Doppelzählung).
+Create `intervals.py` with `merge(intervals)` (list of (start, end) tuples,
+merge overlapping and touching intervals, return them sorted,
+do not modify the input, start > end raises ValueError) and
+`total_length(intervals)` (total length without counting anything twice).
 
-Dazu `test_intervals.py` mit mindestens 6 Tests.
+Add `test_intervals.py` with at least 6 tests.
 
-Abnahme: `python3 -m unittest` grün. Sonst nichts ändern.
+Acceptance: `python3 -m unittest` green. Change nothing else.

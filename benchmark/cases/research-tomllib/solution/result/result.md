@@ -1,9 +1,9 @@
-# Recherche tomllib — Ergebnis (Lösung der Aufgabe recherche-tomllib)
+# Research tomllib — result
 
-- `tomllib` wurde in Python 3.11 in die Standardbibliothek aufgenommen
-  (Quelle: https://docs.python.org/3/whatsnew/3.11.html).
-- Modul-Dokumentation (lesen kann es, schreiben nicht):
+- `tomllib` was added to the standard library in Python 3.11
+  (source: https://docs.python.org/3/whatsnew/3.11.html).
+- Module documentation (it can read, not write):
   https://docs.python.org/3/library/tomllib.html
-- Die TOML-Sprache selbst (Version 1.0.0) ist hier normiert: https://toml.io/en/v1.0.0
-- Schreiben von TOML ist nicht Teil der Standardbibliothek; das third-party-Paket
-  `tomli-w` wird dafür empfohlen (Verweis in der Modul-Dokumentation, s. o.).
+- The TOML language itself (version 1.0.0) is specified here: https://toml.io/en/v1.0.0
+- Writing TOML is not part of the standard library; the third-party package
+  `tomli-w` is recommended for it (reference in the module documentation, see above).

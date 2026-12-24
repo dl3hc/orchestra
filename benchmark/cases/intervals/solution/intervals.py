@@ -1,10 +1,10 @@
-"""Intervalle zusammenfügen und Gesamtlänge bestimmen (Lösung der Aufgabe intervalle)."""
+"""Merge intervals and compute their total length."""
 
 
 def merge(intervals):
-    """Überlappende und sich berührende Intervalle zusammenfassen, sortiert zurückgeben.
+    """Merge overlapping and touching intervals, return them sorted.
 
-    Die Eingabe wird nicht verändert; ein Tupel mit start > end löst ValueError aus.
+    The input is not modified; a tuple with start > end raises ValueError.
     """
     merged = []
     for start, end in sorted(intervals):
@@ -18,5 +18,5 @@ def merge(intervals):
 
 
 def total_length(intervals):
-    """Gesamtlänge aller Intervalle, ohne Doppelzählung."""
+    """Total length of all intervals without counting anything twice."""
     return sum(end - start for start, end in merge(intervals))
