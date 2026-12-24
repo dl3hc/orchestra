@@ -204,7 +204,7 @@ class Limit:
     """Decides at each new compaction whether the run must end.
 
     Above the soft limit it continues only if the result has changed since the previous
-    compaction. fingerprint() provides its fingerprint, None = not measurable."""
+    compaction. state_id() provides its fingerprint, None = not measurable."""
 
     def __init__(self, soft, state_id):
         self.soft, self.hard = soft, max(soft, HARD_LIMIT)

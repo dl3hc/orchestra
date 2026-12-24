@@ -47,7 +47,7 @@ class LimitTest(unittest.TestCase):
     def test_same_counter_not_rescored(self):
         g = Limit(3, iter(["a", "b"]).__next__)
         self.assertFalse(g.reached(4))
-        self.assertFalse(g.reached(4))   # a third fingerprint() call would fail here
+        self.assertFalse(g.reached(4))   # a third state_id() call would fail here
 
 
 class StateTest(unittest.TestCase):
