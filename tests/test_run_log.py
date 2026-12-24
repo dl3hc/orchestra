@@ -1,11 +1,11 @@
-"""Tests für das Laufprotokoll (Task t1b-tests).
+"""Tests for the run log (task t1b-tests).
 
-Prüfen: tools/run_log.py (Anhängen, Zusammenführen zu Versuchen, Kennzahlen,
-90-Tage-Cleanup) und die Anbindung (`orchestra run`/`orchestra worker`/`orchestra stats`).
-Getestet wird das echte bin/orchestra per subprocess; `opencode` ist eine Attrappe in
-$HOME/.local/bin (Muster: tests/test_orchestra_run.py). Nur unittest + Standardbibliothek,
-kein pytest. Jeder Test bekommt eigenen Temp-Ordner mit HOME, ORCHESTRA_STATE_DIR,
-ORCHESTRA_ENV=/dev/null-artigem Pfad, HERDR_ENV=0 und ORCHESTRA_POLL=1.
+Check: tools/run_log.py (appending, merging into attempts, metrics,
+90-day cleanup) and the integration (`orchestra run`/`orchestra worker`/`orchestra stats`).
+The real bin/orchestra is tested via subprocess; `opencode` is a fake in
+$HOME/.local/bin (pattern: tests/test_orchestra_run.py). Only unittest + standard library,
+no pytest. Each test gets its own temp folder with HOME, ORCHESTRA_STATE_DIR,
+ORCHESTRA_ENV pointing to a does-not-exist path, HERDR_ENV=0 and ORCHESTRA_POLL=1.
 """
 import json
 import os
@@ -21,9 +21,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 ORCHESTRA = str(REPO / "bin" / "orchestra")
 sys.path.insert(0, str(REPO / "tools"))
-import run_log  # noqa: E402  (In-Process-Tests für reine Funktionen)
+import run_log  # noqa: E402  (in-process tests for pure functions)
 
-# Attrappe für opencode: Verhalten per FAKE_MODE, Task-Name via --title-Argument.
+# Fake for opencode: behavior via FAKE_MODE, task name via the --title argument.
 FAKE_OPENCODE = r"""#!/usr/bin/env bash
 task=""; prev=""
 for a in "$@"; do if [ "$prev" = --title ]; then task="$a"; fi; prev="$a"; done
@@ -33,19 +33,19 @@ case "${FAKE_MODE:-done}" in
   crash) exit 3 ;;
   blocked) echo "ORCHESTRA_BLOCKED $task"; exit 0 ;;
   checkfail-once)
-    # Abnahme schlägt nur beim ersten Worker-Aufruf fehl
+    # acceptance fails only on the first worker call
     if [ "$n" = 1 ]; then touch "$CHECK_FAIL_FILE"; else rm -f "$CHECK_FAIL_FILE"; fi
     echo "ORCHESTRA_DONE $task"; exit 0 ;;
   hang)
-    # hängt, bis die Aufsicht es beendet (SIGTERM-Test); kein verwaister sleep: exec
+    # hangs until the supervisor kills it (SIGTERM test); no orphan sleep: exec
     exec sleep 300 ;;
-  *) echo "unbekanntes FAKE_MODE" >&2; exit 2 ;;
+  *) echo "unknown FAKE_MODE" >&2; exit 2 ;;
 esac
 """
 
 
 class Base(unittest.TestCase):
-    """GemeinsameFixture: Temp-HOME mit Attrappe, State-Ordner, Git-Repo als Projekt."""
+    """Shared fixture: temp HOME with the fake, state folder, git repo as project."""
 
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(prefix="t1b-tests-"))
@@ -67,10 +67,10 @@ class Base(unittest.TestCase):
         subprocess.run(["git", "add", "-A"], cwd=self.project, check=True)
         subprocess.run(["git", "commit", "-qm", "init"], cwd=self.project, check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self._started = []   # Popen-Objekte, die am Ende sichert getötet werden
+        self._started = []   # Popen objects that are safely killed at the end
 
     def tearDown(self):
-        # Alle gestarteten Aufsichtsprozesse beendet machen (pid-Dateien), dann aufräumen.
+        # End all started supervisor processes (pid files), then clean up.
         for pid in self._pid_files():
             try:
                 os.kill(pid, signal.SIGKILL)
@@ -82,7 +82,7 @@ class Base(unittest.TestCase):
                 proc.wait(timeout=10)
             except Exception:
                 pass
-        # State-Ordner ggf. zurück machbar machen (Fall 7 chmod-tet ihn)
+        # Make the state folder writable again if needed (case 7 chmods it)
         for path in (self.state, self.state / "slots"):
             try:
                 os.chmod(path, 0o755)
@@ -90,12 +90,12 @@ class Base(unittest.TestCase):
                 pass
 
     def env(self, **overrides) -> dict:
-        """Umgebung wie im Betrieb: HOME zeigt ins Temp, kein Herdr, Attrappe im PATH."""
+        """Environment like in production: HOME points into temp, no Herdr, fake in PATH."""
         e = {k: v for k, v in os.environ.items() if k != "HERDR_ENV"}
         e.update({
             "HOME": str(self.home),
             "ORCHESTRA_STATE_DIR": str(self.state),
-            "ORCHESTRA_ENV": str(self.root / "gibt-es-nicht.env"),
+            "ORCHESTRA_ENV": str(self.root / "does-not-exist.env"),
             "HERDR_ENV": "0",
             "ORCHESTRA_POLL": "1",
             "ORCHESTRA_MAX_WORKERS": "1",
@@ -121,7 +121,7 @@ class Base(unittest.TestCase):
         return pids
 
     def wait_for_pid_file(self, task, timeout=30):
-        """Auf die pid-Datei eines Arbeiters warten; Rückgabe: pid."""
+        """Wait for a worker's pid file; returns: pid."""
         ende = time.monotonic() + timeout
         path = self.project / ".orchestra" / task / "pid"
         while time.monotonic() < ende:
@@ -129,10 +129,10 @@ class Base(unittest.TestCase):
                 return int(path.read_text().strip())
             except (OSError, ValueError):
                 time.sleep(0.05)
-        self.fail(f"keine pid-Datei für {task} nach {timeout} s")
+        self.fail(f"no pid file for {task} after {timeout} s")
 
     def events(self):
-        """(Ereignisse, korrupte Zeilen) aus dem echten Protokoll (In-Process)."""
+        """(events, corrupt lines) from the real log (in-process)."""
         return run_log.read_events(str(self.state))
 
     def attempts(self):
@@ -150,9 +150,9 @@ class Base(unittest.TestCase):
 class Case1And2OrchestratedRun(Base):
 
     def test_case1_run_with_rework(self):
-        """Zwei Versuche: erst DONE mit fehlgeschlagener Abnahme, dann DONE/ok."""
+        """Two attempts: first DONE with failed acceptance, then DONE/ok."""
         env = self.env(FAKE_MODE="checkfail-once")
-        r = self.orchestra("run", "coder", "t1", "Auftrag t1",
+        r = self.orchestra("run", "coder", "t1", "Brief t1",
                            "--check", 'test ! -f "$CHECK_FAIL_FILE"', env=env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertTrue(r.stdout.startswith("ORCHESTRA_DONE t1"), r.stdout[:200])
@@ -166,15 +166,15 @@ class Case1And2OrchestratedRun(Base):
             self.assertEqual(v["result_status"], "DONE")
         self.assertEqual(attempts_by[1]["acceptance"], "error")
         self.assertEqual(attempts_by[2]["acceptance"], "ok")
-        # je genau ein start/end/result pro Versuch
+        # exactly one start/end/result per attempt
         for v in attempts_by.values():
             self.assertTrue(v.get("hat_end") and v.get("hat_result"))
         self.assertEqual(self.event_count("result"), 2)
 
     def test_case2_run_with_crash_and_one_retry(self):
-        """Zwei Versuche FAILED (crash + --retries 1), je genau einmal aufgeführt."""
+        """Two FAILED attempts (crash + --retries 1), each listed exactly once."""
         env = self.env(FAKE_MODE="crash")
-        r = self.orchestra("run", "coder", "t2", "Auftrag t2",
+        r = self.orchestra("run", "coder", "t2", "Brief t2",
                            "--retries", "1", env=env)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertTrue(r.stdout.startswith("ORCHESTRA_FAILED t2"), r.stdout[:200])
@@ -187,7 +187,7 @@ class Case1And2OrchestratedRun(Base):
             self.assertEqual(v["worker_status"], "FAILED")
             self.assertEqual(v["result_status"], "FAILED")
             self.assertEqual(v["acceptance"], "none")
-        # je genau einmal: pro Versuch genau ein start, end und result
+        # exactly once each: per attempt exactly one start, end and result
         self.assertEqual(self.event_count("start"), 2)
         self.assertEqual(self.event_count("end"), 2)
         self.assertEqual(self.event_count("result"), 2)
@@ -199,28 +199,28 @@ class Case1And2OrchestratedRun(Base):
 class Case3WorkerDirect(Base):
 
     def test_case3_worker_direct(self):
-        """`orchestra worker` ohne Bericht: Status DONE, Abnahme none, nicht als verloren."""
+        """`orchestra worker` without report: status DONE, acceptance none, not counted as lost."""
         env = self.env(FAKE_MODE="done")
-        r = self.orchestra("worker", "coder", "t3", "Auftrag t3", env=env, timeout=60)
+        r = self.orchestra("worker", "coder", "t3", "Brief t3", env=env, timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
         attempts = self.attempts()
         self.assertEqual(len(attempts), 1)
         v = attempts[0]
         self.assertEqual(v["worker_status"], "DONE")
-        self.assertIsNone(v.get("result_status"))      # kein `result`-Ereignis (kein run_report)
+        self.assertIsNone(v.get("result_status"))      # no `result` event (no run_report)
         self.assertNotIn("acceptance", v)
         self.assertEqual(v["attempt"], 1)
 
-        # Kennzahlen: DONE → zählt nicht als verlorene Worker-Zeit; Abnahme „keine“.
+        # Metrics: DONE → not counted as lost worker time; acceptance "none".
         data = self.stats_json()
         lost_worker_time_metric = data["metrics"]["lost_worker_time"]
         self.assertEqual(lost_worker_time_metric["runs"], 0)
         self.assertEqual(lost_worker_time_metric["value"], 0)
         r_text = self.orchestra("stats", env=env, timeout=60)
         self.assertEqual(r_text.returncode, 0, r_text.stderr)
-        self.assertIn("Abnahme none", r_text.stdout)
-        self.assertIn("0 Läufe ohne DONE", r_text.stdout)
+        self.assertIn("Acceptance none", r_text.stdout)
+        self.assertIn("0 runs without DONE", r_text.stdout)
 
 
 class Case4Sigterm(Base):
@@ -236,16 +236,16 @@ class Case4Sigterm(Base):
         return False
 
     def test_case4a_sigterm_during_run(self):
-        """SIGTERM an den Aufsicht while er opencode beaufsichtigt: genau ein Versuch, abgebrochen."""
+        """SIGTERM to the supervisor while it supervises opencode: exactly one attempt, cancelled."""
         env = self.env(FAKE_MODE="hang")
-        p = subprocess.Popen([ORCHESTRA, "worker", "coder", "t4a", "Auftrag t4a"],
+        p = subprocess.Popen([ORCHESTRA, "worker", "coder", "t4a", "Brief t4a"],
                              cwd=self.project, env=env,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self._started.append(p)
         pid = self.wait_for_pid_file("t4a")
-        time.sleep(1.0)   # Signal-Handler in run_worker ist registriert (pid-Datei vorher!)
+        time.sleep(1.0)   # signal handler in run_worker is registered (pid file before!)
         os.kill(pid, signal.SIGTERM)
-        self.assertTrue(self.wait_for_termination(pid), "run_worker lief nach SIGTERM weiter")
+        self.assertTrue(self.wait_for_termination(pid), "run_worker kept running after SIGTERM")
         p.wait(timeout=30)
 
         attempts = self.attempts()
@@ -256,29 +256,29 @@ class Case4Sigterm(Base):
         self.assertEqual(self.event_count_attempt(v["id"], "end"), 1)
 
     def test_case4b_sigterm_while_waiting_for_slot(self):
-        """SIGTERM an einen Worker, der auf einen freien Platz wartet: abgebrochen, ein Versuch."""
+        """SIGTERM to a worker waiting for a free slot: cancelled, one attempt."""
         env = self.env(FAKE_MODE="hang")
-        p_a = subprocess.Popen([ORCHESTRA, "worker", "coder", "t4a", "Auftrag a"],
+        p_a = subprocess.Popen([ORCHESTRA, "worker", "coder", "t4a", "Brief a"],
                                cwd=self.project, env=env,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self._started.append(p_a)
         pid_a = self.wait_for_pid_file("t4a")
-        # A hat den einzigen Slot belegt, bevor B startet: auf die Slot-Datei warten.
+        # A occupies the only slot before B starts: wait for the slot file.
         slot = self.state / "slots" / "slot-1"
         ende = time.monotonic() + 30
         while time.monotonic() < ende and not slot.exists():
             time.sleep(0.05)
-        self.assertTrue(slot.exists(), "A hat keinen Slot belegt")
+        self.assertTrue(slot.exists(), "A did not occupy a slot")
         time.sleep(0.5)
 
-        p_b = subprocess.Popen([ORCHESTRA, "worker", "coder", "t4b", "Auftrag b"],
+        p_b = subprocess.Popen([ORCHESTRA, "worker", "coder", "t4b", "Brief b"],
                                cwd=self.project, env=env,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self._started.append(p_b)
         pid_b = self.wait_for_pid_file("t4b")
-        time.sleep(1.0)   # B wartet jetzt auf den Slot von A
+        time.sleep(1.0)   # B now waits for A's slot
         os.kill(pid_b, signal.SIGTERM)
-        self.assertTrue(self.wait_for_termination(pid_b), "B lief nach SIGTERM weiter")
+        self.assertTrue(self.wait_for_termination(pid_b), "B kept running after SIGTERM")
         p_b.wait(timeout=30)
 
         attempts_b = [v for v in self.attempts() if v.get("task") == "t4b"]
@@ -286,9 +286,9 @@ class Case4Sigterm(Base):
         self.assertEqual(attempts_b[0]["worker_status"], "cancelled")
         self.assertEqual(attempts_b[0]["attempt"], 1)
 
-        # A läuft noch (hält den Slot) und wird ebenfalls beendet: auch das ist ein abgebrochener Versuch.
+        # A is still running (holds the slot) and is also terminated: that too is a cancelled attempt.
         os.kill(pid_a, signal.SIGTERM)
-        self.assertTrue(self.wait_for_termination(pid_a), "A lief nach SIGTERM weiter")
+        self.assertTrue(self.wait_for_termination(pid_a), "A kept running after SIGTERM")
         p_a.wait(timeout=30)
         attempts_a = [v for v in self.attempts() if v.get("task") == "t4a"]
         self.assertEqual(len(attempts_a), 1)
@@ -300,7 +300,7 @@ class Case4Sigterm(Base):
 
 
 class Case5StartWithoutEnd(Base):
-    """`start`-Ereignis ohne `end`: Status folgt dem Lebenszeichen der pid."""
+    """`start` event without `end`: status follows the liveness of the pid."""
 
     def test_case5_live_pid_is_running(self):
         p = subprocess.Popen(["sleep", "30"])
@@ -330,27 +330,27 @@ class Case5StartWithoutEnd(Base):
 class Case6BrokenLinesAndEmptyLog(Base):
 
     def test_case6_broken_line_counted_and_skipped(self):
-        """Eine kaputte Zeile wird gezählt und übersprungen, gültige Zeilen bleiben."""
+        """A broken line is counted and skipped, valid lines remain."""
         path = self.state / run_log.LOG_NAME
         good = json.dumps(run_log.event("id-1", "start", "t6"))
-        path.write_text(good + "\n"          # gültig
-                       + "kein json\n"       # kaputt → zählt
-                       + "[1, 2, 3]\n"      # gültiges JSON, aber kein Objekt → zählt als kaputt
-                       + "\n",               # leer → wird übersprungen, nicht gezählt
+        path.write_text(good + "\n"          # valid
+                       + "not json\n"        # broken → counted
+                       + "[1, 2, 3]\n"      # valid JSON, but not an object → counted as broken
+                       + "\n",               # empty → skipped, not counted
                        encoding="utf-8")
         events, corrupt = run_log.read_events(str(self.state))
         self.assertEqual(corrupt, 2)
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]["id"], "id-1")
-        # CLI zeigt die Zählung, bricht aber nicht ab
+        # CLI shows the count but does not abort
         r = self.orchestra("stats", timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("2 beschädigte Zeilen übersprungen", r.stdout)
+        self.assertIn("2 corrupt lines skipped", r.stdout)
         self.assertIn("id-1", r.stdout + json.dumps(self.stats_json()))
 
     def test_case6_empty_log_is_not_measurable(self):
-        """Leeres/fehlendes Protokoll: keine Läufe, alle Kennzahlen nicht messbar/null."""
-        # erst ohne Datei, dann mit leerer Datei — beide Male dasselbe Bild
+        """Empty/missing log: no runs, all metrics not measurable/null."""
+        # first without file, then with empty file — same picture both times
         for content in (None, ""):
             with self.subTest(content=content):
                 path = self.state / run_log.LOG_NAME
@@ -360,9 +360,9 @@ class Case6BrokenLinesAndEmptyLog(Base):
                     path.write_text("", encoding="utf-8")
                 r = self.orchestra("stats", timeout=60)
                 self.assertEqual(r.returncode, 0, r.stderr)
-                self.assertIn("(keine Läufe aufgezeichnet)", r.stdout)
-                # alle vier Kennzahlenzeilen sagen „nicht messbar“
-                self.assertEqual(sum("nicht messbar" in z for z in r.stdout.splitlines()), 4)
+                self.assertIn("(no runs recorded)", r.stdout)
+                # all four metric lines say "not measurable"
+                self.assertEqual(sum("not measurable" in z for z in r.stdout.splitlines()), 4)
                 data = self.stats_json()
                 self.assertEqual(data["attempts"], [])
                 self.assertEqual(data["corrupt_lines"], 0)
@@ -376,6 +376,8 @@ class Case6BrokenLinesAndEmptyLog(Base):
 class OldLog(Base):
     def test_log_from_before_the_switch_to_english_stays_readable(self):
         self.state.mkdir(exist_ok=True)
+        # Machine values of the old log format (field names and the acceptance
+        # value); they stay in German on purpose — OLD_VALUES maps them to English.
         old = [{"id": "a", "event": "start", "task": "t", "zeit_ms": 1, "rolle": "coder", "projekt": "p", "versuch": 1},
                {"id": "a", "event": "end", "task": "t", "zeit_ms": 2, "status": "BLOCKED", "grund": "komprimierungsgrenze",
                 "dauer_s": 3.0, "komprimierungen": 4},
@@ -391,20 +393,20 @@ class OldLog(Base):
 class Case7FolderNotWritable(Base):
 
     def test_case7_log_folder_not_writable(self):
-        """State-Ordner ohne Schreibrecht: Anhängen scheitert still, der Lauf verhält sich
-        wie sonst (Exit-Code und erste Berichtszeile)."""
-        # slots/ muss beschreibbar bleiben (acquire_slot legt dort Slot-Dateien an);
-        # nur der State-Ordner selbst wird unbeschreibbar.
+        """State folder without write permission: appending fails silently, the run behaves
+        as usual (exit code and first report line)."""
+        # slots/ must stay writable (acquire_slot creates slot files there);
+        # only the state folder itself becomes unwritable.
         (self.state / "slots").mkdir()
         os.chmod(self.state, 0o555)
         env = self.env(FAKE_MODE="done")
-        r = self.orchestra("run", "coder", "t7", "Auftrag t7", env=env, timeout=120)
+        r = self.orchestra("run", "coder", "t7", "Brief t7", env=env, timeout=120)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertTrue(r.stdout.startswith("ORCHESTRA_DONE t7"), r.stdout[:200])
-        # nichts wurde protokolliert: Weder Protokoll- noch Lock-Datei entstanden
+        # nothing was logged: neither log nor lock file was created
         self.assertFalse((self.state / run_log.LOG_NAME).exists())
         self.assertFalse((self.state / run_log.LOCK_NAME).exists())
-        # stats liest unverändert: 0 Versuche, nicht messbar
+        # stats reads unchanged: 0 attempts, not measurable
         data = self.stats_json(env=env)
         self.assertEqual(data["attempts"], [])
         self.assertIsNone(data["metrics"]["first_try_accepted"]["value"])
@@ -413,18 +415,18 @@ class Case7FolderNotWritable(Base):
 class Case8Cleanup(Base):
 
     def test_case8_older_than_90_days_removed_younger_and_broken_remain_parallel_appender(self):
-        """`aufraeumen`: Einträge über 90 Tage weg, jüngere + kaputte Zeilen bleiben;
-        gleichzeitig anhängende Prozesse verlieren keine Zeile."""
+        """`clean_up`: entries older than 90 days removed, younger + broken lines remain;
+        concurrently appending processes lose no line."""
         now = int(time.time() * 1000)
-        old_ms = now - 91 * 86400 * 1000          # 91 Tage her → muss weg
+        old_ms = now - 91 * 86400 * 1000          # 91 days ago → must be removed
         path = self.state / run_log.LOG_NAME
         old = dict(run_log.event("alt-id", "start", "t8"), time_ms=old_ms, worker_time=None)
         path.write_text(json.dumps(old) + "\n"
-                       + "kaputte zeile\n"           # ohne Datum → bleibt immer liegen
+                       + "broken line\n"            # no date → always remains
                        + json.dumps(run_log.event("neu-id", "start", "t8")) + "\n",
                        encoding="utf-8")
 
-        # Paralleler Appender: 30 neue Ereignisse (alle „jetzt“ → dürfen nie verloren gehen)
+        # Parallel appender: 30 new events (all "now" → must never be lost)
         script_path = (f"import sys, time; sys.path.insert(0, {str(REPO / 'tools')!r});"
                   " import run_log\n"
                   f"for i in range(30):\n"
@@ -442,7 +444,7 @@ class Case8Cleanup(Base):
         self.assertEqual(p.returncode, 0, stderr)
         removed_lines += run_log.clean_up(str(self.state))
 
-        # Genau der alte Eintrag ist removed; alle 30 ángfügten + der junge sind drin
+        # Exactly the old entry is removed; all 30 appended + the young one are in
         self.assertEqual(removed_lines, 1)
         events, corrupt = run_log.read_events(str(self.state))
         ids = {ev.get("id") for ev in events}
@@ -451,7 +453,7 @@ class Case8Cleanup(Base):
         self.assertIn("neu-id", ids)
         for i in range(30):
             self.assertIn(f"app-{i}", ids)
-        self.assertEqual(corrupt, 1)                 # kaputte Zeile hat den Cleanup überlebt
+        self.assertEqual(corrupt, 1)                 # the broken line survived the cleanup
 
 
 class Case9MasterToken(Base):
@@ -459,9 +461,9 @@ class Case9MasterToken(Base):
     SESSION_XYZ = "sess-xyz-123"
 
     def test_case9_master_token_across_project_folders(self):
-        """Session-Log eines anderen Projektordners wird gefunden; Summe / abgeschlossene
-        Aufträge; zwei überlappende Aufträge zählen die Token nicht doppelt."""
-        # Schein-Claude-Protokoll unter einem Projektordner, der nichts mit dem Task zu tun hat
+        """Session log of another project folder is found; sum / completed
+        briefs; two overlapping briefs do not double-count the tokens."""
+        # Fake Claude log under a project folder unrelated to the task
         folder = self.home / ".claude" / "projects" / "ander-proj"
         folder.mkdir(parents=True)
 
@@ -474,21 +476,21 @@ class Case9MasterToken(Base):
                                                   "output_tokens": 7}},
                               "timestamp": "2026-01-01T00:00:00Z"})
         lines = [line("m1", 100, 50, 1000),
-                  line("m1", 100, 50, 1000),       # gleiche message.id → zählt nur einmal
+                  line("m1", 100, 50, 1000),       # same message.id → counted only once
                   line("m2", 200, 0, 300),
                   json.dumps({"type": "user", "message": {"id": "m3",
                                                           "usage": {"input_tokens": 9999}}}),
-                  "kaputte zeile\n"]
+                  "broken line\n"]
         (folder / f"{self.SESSION_XYZ}.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
-        # gesamt = (100+50) + 1000 (m1) + (200+0) + 300 (m2) = 1650; output zählt nicht mit
+        # total = (100+50) + 1000 (m1) + (200+0) + 300 (m2) = 1650; output not counted
 
-        # Zwei zeitlich überlappende Aufträge mit derselben Session
+        # Two temporally overlapping briefs with the same session
         env = self.env(FAKE_MODE="done", CLAUDE_CODE_SESSION_ID=self.SESSION_XYZ,
                        ORCHESTRA_MAX_WORKERS="2")
-        p_a = subprocess.Popen([ORCHESTRA, "run", "coder", "t9a", "Auftrag t9a"],
+        p_a = subprocess.Popen([ORCHESTRA, "run", "coder", "t9a", "Brief t9a"],
                                cwd=self.project, env=env,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        p_b = subprocess.Popen([ORCHESTRA, "run", "coder", "t9b", "Auftrag t9b"],
+        p_b = subprocess.Popen([ORCHESTRA, "run", "coder", "t9b", "Brief t9b"],
                                cwd=self.project, env=env,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self._started += [p_a, p_b]
@@ -496,15 +498,15 @@ class Case9MasterToken(Base):
         self.assertEqual(p_b.wait(timeout=120), 0)
 
         data = self.stats_json(session=self.SESSION_XYZ, env=env)
-        # Beide Aufträge sind der Session zugeordnet und abgeschlossen
+        # Both briefs belong to the session and are completed
         self.assertEqual({v["task"] for v in data["attempts"]}, {"t9a", "t9b"})
         mt = data["metrics"]["master_tokens_per_task"]
         self.assertIsNone(mt["reason"])
         self.assertEqual(mt["completed_tasks"], 2)
-        self.assertEqual(mt["tokens_total"], 1650)   # nicht 2×1650 → keine Doppelzählung
-        self.assertEqual(mt["value"], 825.0)          # Summe geteilt durch abgeschlossene Aufträge
+        self.assertEqual(mt["tokens_total"], 1650)   # not 2×1650 → no double counting
+        self.assertEqual(mt["value"], 825.0)          # sum divided by completed briefs
 
-        # Ohne --session: kein Master-Log → nicht messbar (null, nicht 0)
+        # Without --session: no master log → not measurable (null, not 0)
         data_without = self.stats_json(env=env)
         self.assertIsNone(data_without["metrics"]["master_tokens_per_task"]["value"])
 
@@ -512,39 +514,39 @@ class Case9MasterToken(Base):
 class Case10QuoteFirstAttempt(Base):
 
     def test_case10_blocked_counts_in_denominator_done_without_acceptance_not_counted(self):
-        """Quote „beim ersten Versuch“: BLOCKED in Versuch 1 zählt im Nenner,
-        DONE ohne Abnahme-Befehl zählt nicht mit."""
-        # 1) BLOCKED im ersten Versuch → zählt im Nenner, zählt nicht im Zähler
-        rb = self.orchestra("run", "coder", "t10a", "Auftrag t10a",
+        """Quote "accepted at first attempt": BLOCKED in attempt 1 counts in the denominator,
+        DONE without an acceptance command does not count."""
+        # 1) BLOCKED in the first attempt → counts in the denominator, not in the numerator
+        rb = self.orchestra("run", "coder", "t10a", "Brief t10a",
                             env=self.env(FAKE_MODE="blocked"), timeout=120)
         self.assertEqual(rb.returncode, 2, rb.stdout + rb.stderr)
-        # 2) DONE ohne Abnahme-Befehl → zählt weder im Zähler noch im Nenner
-        rd = self.orchestra("run", "coder", "t10b", "Auftrag t10b",
+        # 2) DONE without an acceptance command → counts neither in numerator nor denominator
+        rd = self.orchestra("run", "coder", "t10b", "Brief t10b",
                             env=self.env(FAKE_MODE="done"), timeout=120)
         self.assertEqual(rd.returncode, 0, rd.stdout + rd.stderr)
-        # 3) DONE mit bestandener Abnahme → zählt im Zähler und im Nenner
-        rc = self.orchestra("run", "coder", "t10c", "Auftrag t10c",
+        # 3) DONE with passed acceptance → counts in numerator and denominator
+        rc = self.orchestra("run", "coder", "t10c", "Brief t10c",
                             "--check", "true", env=self.env(FAKE_MODE="done"), timeout=120)
         self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
 
         data = self.stats_json()
         q = data["metrics"]["first_try_accepted"]
-        self.assertEqual(q["denominator"], 2)            # BLOCKED + DONE/ok — aber nicht DONE/„keine“
-        self.assertEqual(q["numerator"], 1)           # nur das DONE mit ok
+        self.assertEqual(q["denominator"], 2)            # BLOCKED + DONE/ok — but not DONE with no acceptance
+        self.assertEqual(q["numerator"], 1)           # only the DONE with ok
         self.assertAlmostEqual(q["value"], 0.5)
         rt = self.orchestra("stats", timeout=60)
-        self.assertIn("Anteil beim ersten Versuch abgenommen: 1 von 2 (50 %)", rt.stdout)
+        self.assertIn("Accepted at first attempt: 1 of 2 (50 %)", rt.stdout)
 
 
 class Case11TaskFilter(Base):
-    """`orchestra stats --task <name>`: exakter Namensvergleich nach dem Zusammenführen,
-    UND mit --session, ohne Projektfilter; mit --task nie master_token_je_auftrag."""
+    """`orchestra stats --task <name>`: exact name comparison after merging,
+    AND with --session, no project filter; with --task never master_tokens_per_task."""
 
     SESSION_XYZ = "sess-task-filter"
 
     def write_attempt(self, task, session=None, attempt=1, status="DONE",
                           acceptance="ok", duration=5.0, project="proj-a", run_id=None):
-        """Ein vollständiges Ereignis-Set (start/end/result) direkt ins Protokoll schreiben."""
+        """Write a complete event set (start/end/result) directly into the log."""
         entry_id = run_id or f"lauf-{task}-{attempt}-{session or 'without'}"
         field_names = {"session": session, "attempt": attempt, "project": project}
         evs = [dict(run_log.event(entry_id, "start", task), **field_names),
@@ -556,12 +558,12 @@ class Case11TaskFilter(Base):
             self.assertTrue(run_log.append(str(self.state), ev))
 
     def test_task_filter_exact_name_without_partial_matches(self):
-        """`--task t1` zeigt nur den Task t1, nicht t1-api; ohne Filter bleibt alles sichtbar."""
+        """`--task t1` shows only task t1, not t1-api; without a filter everything stays visible."""
         self.write_attempt("t1", session="s1")
         self.write_attempt("t1-api", session="s2")
         self.write_attempt("t2", session="s1")
 
-        data = self.stats_json()  # ohne --task: unverändert alle drei
+        data = self.stats_json()  # without --task: unchanged, all three
         self.assertEqual({v["task"] for v in data["attempts"]}, {"t1", "t1-api", "t2"})
 
         for args, expected in [(["--task", "t1"], {"t1"}),
@@ -570,17 +572,17 @@ class Case11TaskFilter(Base):
             with self.subTest(args=args):
                 r = self.orchestra("stats", *args, "--json", timeout=60)
                 self.assertEqual(r.returncode, 0, r.stderr)
-                payload = json.loads(r.stdout)  # stdout bleibt gültiges JSON
+                payload = json.loads(r.stdout)  # stdout stays valid JSON
                 self.assertEqual({v["task"] for v in payload["attempts"]}, expected)
 
-        # Textausgabe listet nur den gefilterten Task
+        # Text output lists only the filtered task
         r = self.orchestra("stats", "--task", "t1", timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("t1", r.stdout)
         self.assertNotIn("t1-api", r.stdout)
 
     def test_task_and_session_as_and_in_any_order(self):
-        """--task und --session zusammen: UND, in beliebiger Reihenfolge identisch."""
+        """--task and --session together: AND, identical in any order."""
         self.write_attempt("t1", session="s1")
         self.write_attempt("t1", session="s2")
         self.write_attempt("t2", session="s1")
@@ -594,11 +596,11 @@ class Case11TaskFilter(Base):
         self.assertEqual(je(filter_runs("--task", "t1", "--session", "s1")), [("t1", "s1")])
         self.assertEqual(je(filter_runs("--session", "s1", "--task", "t1")), [("t1", "s1")])
         self.assertEqual(je(filter_runs("--task", "t1", "--session", "s2")), [("t1", "s2")])
-        # keine Überschneidung → leer, aber kein Fehler
+        # no overlap → empty, but no error
         self.assertEqual(je(filter_runs("--task", "t2", "--session", "s2")), [])
 
     def test_task_filter_without_project_filter_shows_all_projects(self):
-        """Derselbe Task-Name in mehreren Projekten: alle Treffer, kein Projektfilter."""
+        """Same task name in several projects: all matches, no project filter."""
         self.write_attempt("tx", session="s1", project="proj-a", run_id="id-a")
         self.write_attempt("tx", session="s2", project="proj-b", run_id="id-b")
 
@@ -608,11 +610,11 @@ class Case11TaskFilter(Base):
         self.assertEqual({v["project"] for v in payload["attempts"]}, {"proj-a", "proj-b"})
 
     def test_master_token_with_task_filter_not_measurable(self):
-        """Mit --task ist master_token_je_auftrag immer null — auch bei --session und
-        vorhandenem Claude-Protokoll (die Session-Token sind keinem Task zuzuordnen)."""
-        # Vorlage: DONE/ok-Auftrag der Session, damit die Kennzahl ohne Filter messbar wäre
+        """With --task, master_tokens_per_task is always null — also with --session and
+        an existing Claude log (the session tokens cannot be assigned to a task)."""
+        # Setup: a DONE/ok brief of the session, so the metric would be measurable without a filter
         self.write_attempt("t1", session=self.SESSION_XYZ)
-        # Schein-Claude-Protokoll wie in Fall9
+        # Fake Claude log like in case 9
         folder = self.home / ".claude" / "projects" / "ander-proj"
         folder.mkdir(parents=True)
         line = json.dumps({"type": "assistant",
@@ -624,13 +626,13 @@ class Case11TaskFilter(Base):
                             "timestamp": "2026-01-01T00:00:00Z"})
         (folder / f"{self.SESSION_XYZ}.jsonl").write_text(line + "\n", encoding="utf-8")
 
-        # Ohne --task: messbar (Beweis, dass das Protokoll gefunden wird)
+        # Without --task: measurable (proof that the log is found)
         without = self.stats_json(session=self.SESSION_XYZ)
         mt = without["metrics"]["master_tokens_per_task"]
         self.assertIsNotNone(mt["value"])
         self.assertIsNone(mt["reason"])
 
-        # Mit --task: nie messbar, mit verständlichem Grund — in beiden Filter-Reihenfolgen
+        # With --task: never measurable, with a clear reason — in both filter orders
         for args in (["--task", "t1", "--session", self.SESSION_XYZ],
                      ["--session", self.SESSION_XYZ, "--task", "t1"],
                      ["--task", "t1"]):
@@ -643,22 +645,22 @@ class Case11TaskFilter(Base):
                 self.assertIn("Task", mt["reason"])
 
     def test_no_match_empty_list_rates_not_measurable_exit_0(self):
-        """--task ohne Treffer: leere Liste, Quoten nicht messbar (nie 0 %), Hinweis auf
-        stderr mit dem Task-Namen, Exit 0; JSON gültig, Hinweis nicht auf stdout."""
+        """--task without a match: empty list, rates not measurable (never 0 %), note on
+        stderr with the task name, exit 0; JSON valid, note not on stdout."""
         self.write_attempt("t1", session="s1")
 
-        # Textausgabe: Exit 0, Hinweis auf stderr nennt den Task, stdout ohne den Filterbegriff
+        # Text output: exit 0, note on stderr names the task, stdout without the filter term
         r = self.orchestra("stats", "--task", "t9", timeout=60)
         self.assertEqual(r.returncode, 0)
         self.assertIn("t9", r.stderr)
         self.assertNotIn("t9", r.stdout)
 
-        # Die Session hat Läufe, nur nicht von diesem Task
+        # The session has runs, just none of this task
         r = self.orchestra("stats", "--session", "s1", "--task", "t9", timeout=60)
-        self.assertIn("kein Lauf des Tasks t9 in der Session s1", r.stderr)
-        self.assertNotIn("keine Läufe der Session", r.stderr)
+        self.assertIn("(no run of task t9 in session s1)", r.stderr)
+        self.assertNotIn("(no runs of session", r.stderr)
 
-        # JSON-Ausgabe bleibt gültiges JSON mit leerer Liste und nicht messbaren Quoten
+        # JSON output stays valid JSON with empty list and not measurable rates
         rj = self.orchestra("stats", "--task", "t9", "--json", timeout=60)
         self.assertEqual(rj.returncode, 0)
         payload = json.loads(rj.stdout)
@@ -672,19 +674,19 @@ class Case11TaskFilter(Base):
         self.assertIsNone(metrics_data["master_tokens_per_task"]["value"])
 
     def test_task_without_value_exit_2_with_usage(self):
-        """`--task` ohne Wert: Fehlermeldung und usage auf stderr, Exit 2."""
+        """`--task` without a value: error message and usage on stderr, exit 2."""
         r = self.orchestra("stats", "--task", timeout=60)
         self.assertEqual(r.returncode, 2)
         self.assertIn("--task", r.stderr)
         self.assertIn("usage: orchestra stats [--session ID] [--task NAME] [--json]",
                       r.stderr)
         self.assertEqual(r.stdout, "")
-        self.assertNotIn("unbekannte Option", r.stderr)
-        # eine folgende Option ist kein Task-Name
+        self.assertNotIn("unknown option", r.stderr)
+        # a following option is not a task name
         r = self.orchestra("stats", "--task", "--json", timeout=60)
         self.assertEqual(r.returncode, 2)
-        self.assertIn("--task erwartet einen Wert", r.stderr)
-        # unbekannte Option zeigt jetzt ebenfalls die erweiterte usage-Zeile
+        self.assertIn("stats: --task expects a value", r.stderr)
+        # unknown option now also shows the extended usage line
         r = self.orchestra("stats", "--falsch", timeout=60)
         self.assertEqual(r.returncode, 2)
         self.assertIn("--task NAME", r.stderr)

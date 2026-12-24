@@ -1,28 +1,28 @@
 #!/usr/bin/env python3
-"""Laufprotokoll (`runs.jsonl`) und `orchestra stats`.
+"""Run log (`runs.jsonl`) and `orchestra stats`.
 
-Jeder Worker-Versuch wird mit drei Ereignissen protokolliert, die eine gemeinsame `id`
-tragen (`orchestra worker` legt sie mit Session, Versuch und Auftragslänge in
-`.orchestra/<task>/run_info.json` ab, weil Umgebungsvariablen ein Herdr-Pane nicht erreichen):
+Every worker attempt is logged with three events sharing one `id` (`orchestra worker`
+stores them with session, attempt and brief length in `.orchestra/<task>/run_info.json`,
+because environment variables do not reach a Herdr pane):
 
-- `start`  (run_worker): Zeit, Session, Projekt, Rolle, Task, Versuch, pid — vor dem Start.
-- `end`    (run_worker): Dauer, Wartezeit, Komprimierungen, größter Kontext,
-  Ausgabe-Token, Status, Grund, Exit-Code, Auftragslänge — nach dem Ende von opencode.
-- `result` (run_report): Status der orchestrierten Gesamtwertung (DONE/BLOCKED/FAILED/
-  CHECK_FAILED/TIMEOUT) und Abnahme (ok/fehler/keine) — je Versuch genau einmal.
-  DONE mit Abnahme `fehler` heißt: Der Worker bessert in einem weiteren Versuch nach.
+- `start`  (run_worker): time, session, project, role, task, attempt, pid — before the start.
+- `end`    (run_worker): duration, wait time, compactions, largest context,
+  output tokens, status, reason, exit code, brief length — after opencode ends.
+- `result` (run_report): status of the orchestrated overall rating (DONE/BLOCKED/FAILED/
+  CHECK_FAILED/TIMEOUT) and acceptance (ok/error/none) — exactly once per attempt.
+  DONE with acceptance `error` means: the worker fixes it in a further attempt.
 
-`orchestra stats [--session ID] [--task NAME] [--json]` führt die Ereignisse je Versuch
-zusammen und rechnet die Kennzahlen aus self-improvement.md. `--session` und `--task`
-filtern (zusammen als UND, exakter Namensvergleich nach dem Zusammenführen).
+`orchestra stats [--session ID] [--task NAME] [--json]` merges the events per attempt
+and computes the metrics from self-improvement.md. `--session` and `--task`
+filter (together as AND, exact name comparison after merging).
 
-Anhängen: eine JSON-Zeile pro Ereignis, ein einziger os.write auf einen O_APPEND-Descriptor
-unter exklusiver flock-Sperre (`<state>/runs.lock`). Jeder Schreiber hält dasselbe Lock,
-der 90-Tage-Cleanup schreibt über eine temporäre Datei und os.replace — dadurch gehen bei
-gleichzeitigen Läufen nie Zeilen verloren. Protokollieren darf nie den Worker abbrechen:
-alle Fehler hier werden verschluckt (Rückgabe False/0/None).
+Appending: one JSON line per event, a single os.write on an O_APPEND descriptor
+under an exclusive flock lock (`<state>/runs.lock`). Every writer holds the same lock;
+the 90-day cleanup writes via a temporary file and os.replace — so lines are never lost
+during concurrent runs. Logging must never abort the worker:
+all errors here are swallowed (returns False/0/None).
 
-Nur Python-Standardbibliothek; Linux und macOS.
+Python standard library only; Linux and macOS.
 """
 import fcntl
 import glob
@@ -33,8 +33,8 @@ import time
 import uuid
 from datetime import datetime, timezone
 
-MAX_AGE_DAYS = 90            # Protokolleinträge älter als 90 Tage werden beim Start eines Laufs entfernt
-LOCK_NAME = "runs.lock"    # Sperre für Anhängen und Cleanup (gleiches Lock für alle Schreiber)
+MAX_AGE_DAYS = 90            # log entries older than 90 days are removed when a run starts
+LOCK_NAME = "runs.lock"    # lock for appending and cleanup (same lock for all writers)
 LOG_NAME = "runs.jsonl"
 # Logs written before the switch to English stay readable: their file, field names and values.
 OLD_LOG_NAME = "laeufe.jsonl"
@@ -48,13 +48,13 @@ CANCELLED = ("CANCELLED", "cancelled")
 
 
 def state_dir():
-    """State-Ordner: ORCHESTRA_STATE_DIR oder ~/.local/state/orchestra."""
+    """State folder: ORCHESTRA_STATE_DIR or ~/.local/state/orchestra."""
     return os.environ.get("ORCHESTRA_STATE_DIR") or os.path.expanduser(
         os.path.join("~", ".local", "state", "orchestra"))
 
 
 def log_path(dir_=None):
-    """Pfad der laufenden Protokoll-Datei."""
+    """Path of the current log file."""
     return os.path.join(dir_ or state_dir(), LOG_NAME)
 
 
@@ -63,7 +63,7 @@ def _now_ms():
 
 
 def _iso(time_ms):
-    """Epochen-ms als ISO-8601 (UTC), für lesbare Ausgaben."""
+    """Epoch ms as ISO-8601 (UTC), for readable output."""
     try:
         return datetime.fromtimestamp(time_ms / 1000.0, tz=timezone.utc).isoformat(timespec="seconds")
     except (OSError, ValueError, OverflowError):
@@ -71,8 +71,8 @@ def _iso(time_ms):
 
 
 def _lock(dir_):
-    """Exklusive flock-Sperre öffnen (Datei <dir>/runs.lock). Rückgabe: Dateideskriptor.
-    Fehlt der Ordner oder ist er nicht schreibbar, wirft os OSError — Aufrufer verschluckt das."""
+    """Open an exclusive flock lock (file <dir>/runs.lock). Returns: file descriptor.
+    If the folder is missing or not writable, os raises OSError — the caller swallows it."""
     os.makedirs(dir_, exist_ok=True)
     fd = os.open(os.path.join(dir_, LOCK_NAME), os.O_RDWR | os.O_CREAT, 0o666)
     fcntl.flock(fd, fcntl.LOCK_EX)
@@ -80,12 +80,12 @@ def _lock(dir_):
 
 
 # ---------------------------------------------------------------------------
-# Anhängen
+# Appending
 # ---------------------------------------------------------------------------
 
 def event(event_id, event_kind, task, dir_state=None):
-    """Gemeinsame Felder eines Ereignisses: id, event, zeit, task. Rolle/Projekt/Session
-    ergänzt der Aufrufer (run_worker kennt sie, run_report nicht)."""
+    """Common fields of an event: id, event, time, task. Role/project/session
+    are added by the caller (run_worker knows them, run_report does not)."""
     now = _now_ms()
     ev = {"id": event_id, "event": event_kind, "task": task,
           "time_ms": now, "time": _iso(now)}
@@ -93,9 +93,9 @@ def event(event_id, event_kind, task, dir_state=None):
 
 
 def append(dir_=None, ev=None):
-    """Ein Ereignis als JSON-Zeile anhängen. Rückgabe True/False — Fehler (Ordner nicht
-    schreibbar, Platte voll) werden verschluckt: das Protokollieren ändert nie das
-    Verhalten oder den Exit-Code eines Laufs."""
+    """Append one event as a JSON line. Returns True/False — errors (folder not
+    writable, disk full) are swallowed: logging never changes the
+    behavior or exit code of a run."""
     try:
         dir_ = dir_ or state_dir()
         fd = _lock(dir_)
@@ -103,19 +103,19 @@ def append(dir_=None, ev=None):
             line = (json.dumps(ev, ensure_ascii=False) + "\n").encode("utf-8")
             log_fd = os.open(os.path.join(dir_, LOG_NAME), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o666)
             try:
-                os.write(log_fd, line)   # ein write unter Sperre: atomar gegen andere Schreiber
+                os.write(log_fd, line)   # one write under the lock: atomic against other writers
             finally:
                 os.close(log_fd)
         finally:
-            os.close(fd)                  # Schließen löst die Sperre
+            os.close(fd)                  # closing releases the lock
         return True
     except (OSError, TypeError, ValueError):
         return False
 
 
 def read_events(dir_=None):
-    """(Ereignisse, Anzahl beschädigter Zeilen). Datei fehlt oder ist unlesbar → ([], 0).
-    Beschädigte Zeilen werden übersprungen und gezählt, sie verhindern die Auswertung nicht."""
+    """(events, number of corrupt lines). File missing or unreadable → ([], 0).
+    Corrupt lines are skipped and counted; they do not block the evaluation."""
     folder, events, corrupt = dir_ or state_dir(), [], 0
     for name in (OLD_LOG_NAME, LOG_NAME):
         try:
@@ -139,7 +139,7 @@ def read_events(dir_=None):
 
 
 def run_info(dir_task):
-    """Angaben zum Lauf aus `.orchestra/<task>/run_info.json`; fehlt oder kaputt → {}."""
+    """Run details from `.orchestra/<task>/run_info.json`; missing or broken → {}."""
     try:
         with open(os.path.join(dir_task, "run_info.json"), encoding="utf-8") as fh:
             info = json.load(fh)
@@ -149,7 +149,7 @@ def run_info(dir_task):
 
 
 def write_run_info(dir_task):
-    """`run_info.json` für einen neuen Lauf anlegen (Aufruf durch `orchestra worker`)."""
+    """Create `run_info.json` for a new run (called by `orchestra worker`)."""
     try:
         attempt = max(1, int(os.environ.get("ORCHESTRA_ATTEMPT", "1")))
     except ValueError:
@@ -167,11 +167,11 @@ def write_run_info(dir_task):
 
 
 def clean_up(dir_=None, max_age_days=MAX_AGE_DAYS, now_ms=None):
-    """Einträge älter als max_alt_tage Tage entfernen, ohne gleichzeitig angehängte Zeilen
-    zu verlieren: unter derselben exclusiven Sperre wie alle Schreiber gelesen, gefiltert,
-    in eine temporäre Datei geschrieben und per os.replace ersetzt. Beschädigte Zeilen bleiben
-    liegen (sie haben kein Datum, nach dem sie ausgelert werden könnten).
-    Rückgabe: Anzahl entfernter Einträge; bei jedem Fehler 0 (nie ein Abbruch)."""
+    """Remove entries older than max_age_days days without losing lines appended at the
+    same time: read, filter, write to a temporary file and replace via os.replace, all
+    under the same exclusive lock as every writer. Corrupt lines stay
+    (they have no date to age them out).
+    Returns: number of removed entries; 0 on any error (never an abort)."""
     try:
         dir_ = dir_ or state_dir()
         cutoff = (now_ms if now_ms is not None else _now_ms()) - max_age_days * 86400 * 1000
@@ -191,18 +191,18 @@ def clean_up(dir_=None, max_age_days=MAX_AGE_DAYS, now_ms=None):
                 try:
                     ev = json.loads(stripped)
                 except ValueError:
-                    keep_lines.append(line)          # ohne Datum nicht alterbar → behalten
+                    keep_lines.append(line)          # no date, cannot age out → keep
                     continue
                 worker_time = ev.get("time_ms") if isinstance(ev, dict) else None
                 if isinstance(worker_time, (int, float)) and worker_time < cutoff:
-                    continue                          # zu alt → entfernen
+                    continue                          # too old → remove
                 keep_lines.append(line)
             removed_lines = len(lines) - len(keep_lines)
             if removed_lines:
                 tmp = path + f".tmp.{os.getpid()}"
                 with open(tmp, "w", encoding="utf-8", errors="replace") as fh:
                     fh.writelines(keep_lines)
-                os.replace(tmp, path)                  # atomar: laufende Schreiber öffnen danach den neuen Pfad
+                os.replace(tmp, path)                  # atomic: running writers then open the new path
             return removed_lines
         finally:
             os.close(fd)
@@ -211,15 +211,15 @@ def clean_up(dir_=None, max_age_days=MAX_AGE_DAYS, now_ms=None):
 
 
 # ---------------------------------------------------------------------------
-# Zusammenführen zu Versuchen
+# Merge into attempts
 # ---------------------------------------------------------------------------
 
 def _alive(pid):
-    """Prozess am Leben? (kill -0; PermissionError heißt: lebt, gehört aber einem anderen Nutzer.)"""
+    """Process alive? (kill -0; PermissionError means: alive, but owned by another user.)"""
     try:
         with open(f"/proc/{pid}/stat", encoding="ascii", errors="replace") as fh:
             if fh.read().rpartition(")")[2].split()[:1] == ["Z"]:
-                return False   # beendet, nur vom Elternprozess noch nicht abgeholt
+                return False   # finished, not yet reaped by the parent process
     except OSError:
         pass
     try:
@@ -234,11 +234,11 @@ def _alive(pid):
 
 
 def merge(events):
-    """Ereignisse je Versuch (id) zusammenführen; Reihenfolge nach Startzeit.
+    """Merge events per attempt (id); order by start time.
 
-    merged status: result-Status (DONE/BLOCKED/FAILED/CHECK_FAILED/TIMEOUT) wenn vorhanden,
-    sonst der End-Status des Aufsichtsprozesses (DONE/BLOCKED/FAILED/abgebrochen),
-    sonst Lebenszeichen der pid: `läuft` oder `abgestürzt`."""
+    merged status: the result status (DONE/BLOCKED/FAILED/CHECK_FAILED/TIMEOUT) if present,
+    else the supervisor process's end status (DONE/BLOCKED/FAILED/cancelled),
+    else a sign of life from the pid: `running` or `crashed`."""
     attempts = {}
     for ev in events:
         if not isinstance(ev, dict):
@@ -274,7 +274,7 @@ def merge(events):
         elif isinstance(pid, int) and pid > 0:
             status = "running" if _alive(pid) else "crashed"
         else:
-            status = None                      # nicht bestimmbar (wird als „unbekannt" gezeigt)
+            status = None                      # not determinable (shown as unknown)
         v["status"] = status
         output.append(v)
     output.sort(key=lambda v: (v.get("start_ms") or 0, v["id"]))
@@ -282,17 +282,17 @@ def merge(events):
 
 
 # ---------------------------------------------------------------------------
-# Kennzahlen
+# Metrics
 # ---------------------------------------------------------------------------
 
 def _quote(counter, denominator):
-    """Anteil als (wert, zaehler, nenner); ohne Nenner nicht messbar (nie 0)."""
+    """Share as (value, numerator, denominator); without a denominator not measurable (never 0)."""
     return {"value": (counter / denominator) if denominator else None, "numerator": counter, "denominator": denominator}
 
 
 def _find_master_log(session_id):
-    """Claude-Protokoll der Master-Session. Der Projektordner im Pfad ist der Startordner des
-    Masters, nicht unbedingt der des Tasks, deshalb überall nach der Session-ID suchen."""
+    """Claude log of the master session. The project folder in the path is the start folder of
+    the master, not necessarily that of the task, so search everywhere for the session ID."""
     if not session_id:
         return None
     pattern = os.path.join(os.path.expanduser("~"), ".claude", "projects", "*", glob.escape(session_id) + ".jsonl")
@@ -301,38 +301,38 @@ def _find_master_log(session_id):
 
 
 def metrics(all_items, master_log=None, task_filter=None):
-    """Die Kennzahlen aus self-improvement.md — nur die hier messbaren.
-    Nicht Messbares ist None (JSON: null), nie 0.
+    """The metrics from self-improvement.md — only the ones measurable here.
+    Not measurable is None (JSON: null), never 0.
 
-    task_filter: mit `--task` ist `master_token_je_auftrag` immer nicht messbar —
-    die gelesenen Token gehören der ganzen Session und lassen sich keinem einzelnen
-    Task zuordnen (auch nicht bei gleichzeitigen --session-Filter)."""
-    # Bewusst abgebrochene Läufe sagen nichts über die Qualität aus und zählen in keiner Quote.
+    task_filter: with `--task`, `master_tokens_per_task` is always not measurable —
+    the read tokens belong to the whole session and cannot be assigned to a single
+    task (also with a concurrent --session filter)."""
+    # Deliberately cancelled runs say nothing about quality and count in no share.
     attempts = [v for v in all_items if v.get("status") not in CANCELLED]
     has_ended = [v for v in attempts if v.get("status") != "running"]
-    # Erste Versuche mit Ergebnis; DONE ohne Abnahme-Befehl sagt nichts über die Abnahme aus.
+    # First attempts with a result; DONE without an acceptance command says nothing about acceptance.
     first_run = [v for v in attempts if v.get("attempt") == 1 and v.get("result_status")
              and not (v["result_status"] == "DONE" and v.get("acceptance") not in ("ok", "error"))]
     first_attempts = _quote(sum(1 for v in first_run if v["result_status"] == "DONE" and v.get("acceptance") == "ok"),
                            len(first_run))
     is_blocked = sum(1 for v in has_ended if v.get("reason") == "compaction_limit")
     blocked_share = _quote(is_blocked, len(has_ended))
-    # Verloren: beendet ohne verwertbares Ergebnis. Wird nachgebessert (DONE, Abnahme fehler), baut der
-    # nächste Versuch darauf auf, das zählt nicht als verloren.
+    # Lost: ended without a usable result. If it is reworked (DONE, acceptance error), the
+    # next attempt builds on it; that does not count as lost.
     not_done = [v for v in has_ended if v.get("status") != "DONE"]
     durations = [v["duration_s"] for v in not_done if isinstance(v.get("duration_s"), (int, float))]
     measurable = bool(has_ended) and (not not_done or bool(durations))
     lost_worker_time = {"value": sum(durations) if measurable else None,
                  "runs": len(not_done), "ohne_dauer": len(not_done) - len(durations)}
-    # Gelesene Token der ganzen Session durch die abgeschlossenen Aufträge. Zeitfenster je Auftrag
-    # würden sich bei gleichzeitigen Aufträgen überlappen und doppelt zählen.
+    # Read tokens of the whole session divided by the completed briefs. Per-brief time
+    # windows would overlap for concurrent briefs and count twice.
     master = {"value": None, "completed_tasks": 0,
-              "reason": "nur mit --session und vorhandenem Claude-Protokoll"}
+              "reason": "only with --session and a present Claude log"}
     if task_filter is not None:
-        # Session-Token sind einer Session zugeordnet, nicht einem Task → nie messbar,
-        # auch wenn ein Claude-Protokoll vorhanden ist.
-        master["reason"] = ("Task-Filter: die Token der ganzen Session lassen sich "
-                           "keinem einzelnen Task zuordnen")
+        # Session tokens belong to a session, not a task → never measurable,
+        # even with a Claude log present.
+        master["reason"] = ("Task filter: the tokens of the whole session cannot "
+                           "be assigned to a single task")
     elif master_log:
         finished = {(v.get("project"), v.get("task")) for v in attempts
                   if v.get("status") == "DONE" and v.get("acceptance") != "error"}
@@ -342,7 +342,7 @@ def metrics(all_items, master_log=None, task_filter=None):
         except (ImportError, OSError):
             read_stats = None
         if not finished:
-            master["reason"] = "kein abgeschlossener Auftrag"
+            master["reason"] = "no completed brief"
         elif read_stats and read_stats["calls"]:
             total = read_stats["new"] + read_stats["cache_read"]
             master = {"value": total / len(finished), "completed_tasks": len(finished),
@@ -359,25 +359,25 @@ def metrics(all_items, master_log=None, task_filter=None):
 # ---------------------------------------------------------------------------
 
 def _fmt(value, unit=""):
-    """Anzeige eines Werts oder „nicht messbar"."""
+    """Display of a value or 'not measurable'."""
     if value is None:
-        return "nicht messbar"
+        return "not measurable"
     if isinstance(value, float):
         return f"{value:.1f}{unit}"
     return f"{value}{unit}"
 
 
 def _percent(quote):
-    """„3 von 5 (60 %)“ oder „nicht messbar“."""
+    """'3 of 5 (60 %)' or 'not measurable'."""
     if quote["denominator"] == 0:
-        return "nicht messbar"
-    return f"{quote['numerator']} von {quote['denominator']} ({quote['value'] * 100:.0f} %)"
+        return "not measurable"
+    return f"{quote['numerator']} of {quote['denominator']} ({quote['value'] * 100:.0f} %)"
 
 
 def stats(argv):
-    """`orchestra stats [--session ID] [--task NAME] [--json]` — Liste der Läufe und
-    Kennzahlen. `--task` filtert exakt auf den Task-Namen (nach dem Zusammenführen zu
-    Versuchen); mit `--session` gilt beides zusammen als UND."""
+    """`orchestra stats [--session ID] [--task NAME] [--json]` — list of runs and
+    metrics. `--task` filters exactly on the task name (after merging into
+    attempts); with `--session` both apply together as AND."""
     session_filter = None
     task_filter = None
     as_json = False
@@ -393,17 +393,17 @@ def stats(argv):
             as_json = True; i += 1
         else:
             if arg == "--task":
-                print("stats: --task erwartet einen Wert (Name des Tasks)", file=sys.stderr)
+                print("stats: --task expects a value (the task name)", file=sys.stderr)
             else:
-                print(f"stats: unbekannte Option: {arg}", file=sys.stderr)
+                print(f"stats: unknown option: {arg}", file=sys.stderr)
             print(usage, file=sys.stderr)
             return 2
     dir_ = state_dir()
     events, corrupt = read_events(dir_)
     attempts = merge(events)
     if task_filter is not None:
-        # exakter Namensvergleich, kein Teiltreffer; ohne Projektfilter: derselbe
-        # Task-Name in mehreren Projekten zeigt alle Treffer
+        # exact name comparison, no partial match; without a project filter: the
+        # same task name in several projects shows all matches
         attempts = [v for v in attempts if v.get("task") == task_filter]
     if session_filter is not None:
         attempts = [v for v in attempts if v.get("session") == session_filter]
@@ -416,42 +416,43 @@ def stats(argv):
                           "corrupt_lines": corrupt, "metrics": metrics_data}, ensure_ascii=False))
         return 0
 
-    print(f"Laufprotokoll: {log_path(dir_)}  ({len(attempts)} Versuche, "
-          f"{corrupt} beschädigte Zeilen übersprungen)")
+    print(f"Run log: {log_path(dir_)}  ({len(attempts)} attempts, "
+          f"{corrupt} corrupt lines skipped)")
     if not attempts:
-        print("(keine Läufe aufgezeichnet)")
+        print("(no runs recorded)")
     for v in attempts:
         worker_time = v.get("time") or (v.get("start_ms") and _iso(v["start_ms"]) or "–")
         session = (v.get("session") or "–")
         session = session if len(session) <= 12 else session[:12] + "…"
         acceptance = v.get("acceptance") or "none"
         duration = _fmt(v.get("duration_s"), " s")
-        print(f"{worker_time}  {v.get('task') or '–'}  Versuch {v.get('attempt') or '–'}  "
-              f"{v.get('status') or 'unknown'}{' (' + v['reason'] + ')' if v.get('reason') else ''}  Dauer {duration}  Abnahme {acceptance}  "
+        print(f"{worker_time}  {v.get('task') or '–'}  Attempt {v.get('attempt') or '–'}  "
+              f"{v.get('status') or 'unknown'}{' (' + v['reason'] + ')' if v.get('reason') else ''}  "
+              f"Duration {duration}  Acceptance {acceptance}  "
               f"Session {session}")
-    print("Kennzahlen:")
-    print(f"  Anteil beim ersten Versuch abgenommen: {_percent(metrics_data['first_try_accepted'])}")
-    print(f"  Anteil BLOCKED wegen Komprimierungsgrenze: "
+    print("Metrics:")
+    print(f"  Accepted at first attempt: {_percent(metrics_data['first_try_accepted'])}")
+    print(f"  Share BLOCKED due to compaction limit: "
           f"{_percent(metrics_data['blocked_by_compaction_limit'])}")
     lost_worker_time_metric = metrics_data["lost_worker_time"]
     if lost_worker_time_metric["value"] is None:
-        print("  Verlorene Worker-Zeit: nicht messbar")
+        print("  Lost worker time: not measurable")
     else:
-        extra_dir = f" ({lost_worker_time_metric['ohne_dauer']} ohne Dauerangabe)" if lost_worker_time_metric["ohne_dauer"] else ""
-        print(f"  Verlorene Worker-Zeit: {_fmt(lost_worker_time_metric['value'], ' s')} "
-              f"({lost_worker_time_metric['runs']} Läufe ohne DONE){extra_dir}")
+        extra_dir = f" ({lost_worker_time_metric['ohne_dauer']} without duration)" if lost_worker_time_metric["ohne_dauer"] else ""
+        print(f"  Lost worker time: {_fmt(lost_worker_time_metric['value'], ' s')} "
+              f"({lost_worker_time_metric['runs']} runs without DONE){extra_dir}")
     mt = metrics_data["master_tokens_per_task"]
     if mt["value"] is None:
-        print(f"  Vom Master gelesene Token je abgeschlossenem Auftrag: nicht messbar ({mt['reason']})")
+        print(f"  Tokens read by master per completed brief: not measurable ({mt['reason']})")
     else:
-        print(f"  Vom Master gelesene Token je abgeschlossenem Auftrag: {mt['value']:.0f} "
-              f"({mt['completed_tasks']} abgeschlossene Aufträge, "
-              f"insgesamt {mt['tokens_total']})")
+        print(f"  Tokens read by master per completed brief: {mt['value']:.0f} "
+              f"({mt['completed_tasks']} completed briefs, "
+              f"{mt['tokens_total']} total)")
     if task_filter is not None and not attempts:
-        in_session = f" in der Session {session_filter}" if session_filter else ""
-        print(f"(kein Lauf des Tasks {task_filter}{in_session})", file=sys.stderr)
+        in_session = f" in session {session_filter}" if session_filter else ""
+        print(f"(no run of task {task_filter}{in_session})", file=sys.stderr)
     elif session_filter and not session_ids:
-        print(f"(keine Läufe der Session {session_filter})", file=sys.stderr)
+        print(f"(no runs of session {session_filter})", file=sys.stderr)
     return 0
 
 
