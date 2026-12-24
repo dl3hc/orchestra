@@ -468,7 +468,7 @@ class TestTomlEscaping(SetupTestCase):
     def test_values_with_special_characters_readable_in_toml(self):
         # Ein Modellname mit Anführungszeichen und Umgekehrtslashplus darf die Datei nicht brechen.
         malicious = 'ollama/"schl"\\umpf:latest'
-        values = {name: sch.standard for name, sch in setup_config.SCHEMA.items()}
+        values = {name: sch.default for name, sch in setup_config.SCHEMA.items()}
         values["workers.model"] = malicious
         values["services.memory"] = 'http://ex"el\\"\\ample/mcp/'
         text = setup_config.render_toml(values, "mittel", 65536)

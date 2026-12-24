@@ -1,45 +1,45 @@
 #!/usr/bin/env python3
-"""Zentrale Konfiguration für die Agent-Orchestrierung (ohne Anbindung — Auftrag t4a-konfig).
+"""Central configuration for the agent orchestration.
 
-Ein einziger Ort für alle Bedien-Parameter: Anzahl der Worker, Modelle für Master und Worker,
-Kontextgröße, Komprimierungsgrenzen, Dienste-Adressen und UI-Schalter. Andere Werkzeuge
-importieren dieses Modul und rufen `lade(projekt=None, env=None)` auf.
+One single place for all control parameters: number of workers, models for master and workers,
+context size, compaction limits, service addresses and UI switches. Other tools
+import this module and call `load_config(project=None, env=None)`.
 
-Schlüssel (geflacht mit Punkten) und Standardwerte:
+Keys (flattened with dots) and defaults:
     master.backend            = "claude-code"
     master.model              = "default"
     master.mode               = "ausgewogen"   (sparsam | ausgewogen | schnell)
-    master.budget_tokens      = 30000    (neue Token, die der Master in der Betriebsart ausgewogen je Auftrag liest)
-    master.max_output         = 12000    (Zeichen je Befehlsausgabe des Masters)
+    master.budget_tokens      = 30000    (new tokens the master reads per brief in the ausgewogen mode)
+    master.max_output         = 12000    (characters per command output of the master)
     workers.max_parallel      = 1
     workers.model             = "ollama/qwen4_64k:latest"
     workers.context           = 65536
     workers.max_compactions   = 3
     workers.timeout_minutes   = 60
-    workers.roles.<coder|worker|researcher>.model   (nur Abweichungen; sonst wie workers.model)
+    workers.roles.<coder|worker|researcher>.model   (only deviations; otherwise like workers.model)
     services.ollama           = "http://127.0.0.1:11434"
-    services.memory           = "http://127.0.0.1:8000/mcp/"   (auch "none")
-    services.search           = "http://127.0.0.1:8888"          (auch "none")
+    services.memory           = "http://127.0.0.1:8000/mcp/"   (also "none")
+    services.search           = "http://127.0.0.1:8888"          (also "none")
     ui.herdr                 = "auto"          (auto | none)
 
-Reihenfolge der Quellen, das Spätere gewinnt:
-    1. Standardwerte
-    2. ~/.config/orchestra/orchestra.env   (Pfad auch über ORCHESTRA_ENV; wird nur als Text
-       gelesen — KEY=WERT, Kommentare, optionale Anführungszeichen — nie ausgeführt, nie geändert)
-    3. ~/.config/orchestra/config.toml     (Pfad auch über ORCHESTRA_CONFIG; braucht Python 3.11/tomllib)
-    4. <projekt>/.orchestra/config.toml    (darf NUR master.mode, workers.max_compactions und
-       workers.timeout_minutes setzen; alles andere wird ignoriert und gemeldet, damit ein
-       fremdes Repository weder Adressen noch Modelle umleiten kann)
-    5. Umgebungsvariablen: ORCHESTRA_MAX_WORKERS, ORCHESTRA_MAX_COMPACTIONS, ORCHESTRA_OLLAMA_URL,
-       ORCHESTRA_MEMORY_URL, SEARXNG_URL (gesetzt, aber leer = "none").
+Order of the sources, the later one wins:
+    1. Defaults
+    2. ~/.config/orchestra/orchestra.env   (path also via ORCHESTRA_ENV; read only as text
+       — KEY=VALUE, comments, optional quotes — never executed, never changed)
+    3. ~/.config/orchestra/config.toml     (path also via ORCHESTRA_CONFIG; needs Python 3.11/tomllib)
+    4. <project>/.orchestra/config.toml    (may set ONLY master.mode, workers.max_compactions and
+       workers.timeout_minutes; everything else is ignored and reported, so that a
+       foreign repository cannot redirect addresses or models)
+    5. Environment variables: ORCHESTRA_MAX_WORKERS, ORCHESTRA_MAX_COMPACTIONS, ORCHESTRA_OLLAMA_URL,
+       ORCHESTRA_MEMORY_URL, SEARXNG_URL (set but empty = "none").
 
-Kommandozeile:
-    orch_config.py show                 jeder Schlüssel mit Wert und Herkunft
-    orch_config.py check                Meldungen; Exit 1 bei Fehlern, sonst 0 (inkl. Ollama-Prüfung)
-    orch_config.py apply                erzeugt ~/.config/opencode/opencode.jsonc aus Vorlage und Konfiguration
-    orch_config.py get <schlüssel>      nur der Wert (für bin/orchestra); Exit 1 bei Fehler/unbekannt
+Command line:
+    orch_config.py show                 every key with value and origin
+    orch_config.py check                messages; exit 1 on errors, else 0 (incl. Ollama check)
+    orch_config.py apply                generates ~/.config/opencode/opencode.jsonc from template and configuration
+    orch_config.py get <key>      just the value (for bin/orchestra); exit 1 on error/unknown
 
-Nur Python-Standardbibliothek.
+Python standard library only.
 """
 import dataclasses
 import difflib
@@ -51,20 +51,20 @@ import urllib.request
 
 try:
     import tomllib
-except ModuleNotFoundError:  # Python < 3.11: ohne config.toml funktioniert alles trotzdem
+except ModuleNotFoundError:  # Python < 3.11: everything still works without config.toml
     tomllib = None
 
-STANDARD = "standard"
+DEFAULT = "default"
 ENV_FILE = "orchestra.env"
 USER_CONFIG = "nutzer-config"
-PROJECT_CONFIG = "projekt-config"
+PROJECT_CONFIG = "project-config"
 ENVIRONMENT = "environment"
-INHERITED = "geerbt"
+INHERITED = "inherited"
 
-# Schlüssel, die eine Projektdatei <projekt>/.orchestra/config.toml überhaupt setzen darf.
+# Keys that a project file <project>/.orchestra/config.toml may set at all.
 PROJECT_ALLOWED = ("master.mode", "workers.max_compactions", "workers.timeout_minutes")
 
-# Umgebungsvariablen (bzw. Namen in orchestra.env) auf Config-Schlüssel.
+# Environment variables (or names in orchestra.env) mapped to config keys.
 ENVIRONMENT_TO_KEYS = {
     "ORCHESTRA_MAX_WORKERS": "workers.max_parallel",
     "ORCHESTRA_MAX_COMPACTIONS": "workers.max_compactions",
@@ -78,55 +78,55 @@ ROLES = ("coder", "worker", "researcher")
 
 @dataclasses.dataclass(frozen=True)
 class Key:
-    """Beschreibung eines Konfigurationsschlüssels."""
+    """Description of a configuration key."""
 
-    kind: str                      # "text" | "zahl" | "aufzaehlung" | "dienst"
-    standard: object               # Standardwert (None = nur Abweichung, erbt von workers.model)
-    allowed_names: tuple = ()          # für typ "aufzaehlung"
-    min: object = None             # für typ "zahl": kleinster erlaubter Wert
-    allow_none: bool = False    # für typ "dienst": auch "none" zulässig
+    kind: str                      # "text" | "number" | "choice" | "service"
+    default: object               # default value (None = only a deviation, inherits from workers.model)
+    allowed_names: tuple = ()          # for type "choice"
+    min: object = None             # for type "number": smallest allowed value
+    allow_none: bool = False    # for type "service": "none" also allowed
 
 
 SCHEMA = {
     "master.backend": Key("text", "claude-code"),
     "master.model": Key("text", "default"),
-    "master.mode": Key("aufzaehlung", "ausgewogen", allowed_names=("sparsam", "ausgewogen", "schnell")),
-    # Startwerte, noch nicht gemessen: neue Token des Masters je Auftrag, Zeichen je Befehlsausgabe
-    "master.budget_tokens": Key("zahl", 30000, min=1),
-    "master.max_output": Key("zahl", 12000, min=1000),
-    "workers.max_parallel": Key("zahl", 1, min=1),
+    "master.mode": Key("choice", "ausgewogen", allowed_names=("sparsam", "ausgewogen", "schnell")),
+    # Start values, not measured yet: new tokens of the master per brief, characters per command output
+    "master.budget_tokens": Key("number", 30000, min=1),
+    "master.max_output": Key("number", 12000, min=1000),
+    "workers.max_parallel": Key("number", 1, min=1),
     "workers.model": Key("text", "ollama/qwen4_64k:latest"),
-    "workers.context": Key("zahl", 65536, min=1),
-    "workers.max_compactions": Key("zahl", 3, min=0),
-    "workers.timeout_minutes": Key("zahl", 60, min=1),
+    "workers.context": Key("number", 65536, min=1),
+    "workers.max_compactions": Key("number", 3, min=0),
+    "workers.timeout_minutes": Key("number", 60, min=1),
     "workers.roles.coder.model": Key("text", None),
     "workers.roles.worker.model": Key("text", None),
     "workers.roles.researcher.model": Key("text", None),
     "services.ollama": Key("service", "http://127.0.0.1:11434"),
     "services.memory": Key("service", "http://127.0.0.1:8000/mcp/", allow_none=True),
     "services.search": Key("service", "http://127.0.0.1:8888", allow_none=True),
-    "ui.herdr": Key("aufzaehlung", "auto", allowed_names=("auto", "none")),
+    "ui.herdr": Key("choice", "auto", allowed_names=("auto", "none")),
 }
 
 
 @dataclasses.dataclass
 class Config:
-    """Ergebnis von lade(): Werte, Herkunft je Schlüssel und Meldungen."""
+    """Result of lade(): values, origin per key and messages."""
 
     values: dict = dataclasses.field(default_factory=dict)
     origin: dict = dataclasses.field(default_factory=dict)
-    messages: list = dataclasses.field(default_factory=list)  # {"art": "fehler"|"hinweis", "schluessel", "text"}
+    messages: list = dataclasses.field(default_factory=list)  # {"level": "error"|"hint", "key", "text"}
 
-    def message(self, art, text, key=None):
-        self.messages.append({"art": art, "key": key, "text": text})
+    def message(self, level, text, key=None):
+        self.messages.append({"level": level, "key": key, "text": text})
 
     @property
     def errors(self):
-        return [m for m in self.messages if m["art"] == "error"]
+        return [m for m in self.messages if m["level"] == "error"]
 
     @property
     def hints(self):
-        return [m for m in self.messages if m["art"] == "hint"]
+        return [m for m in self.messages if m["level"] == "hint"]
 
     def __getitem__(self, key_names):
         return self.values[key_names]
@@ -137,34 +137,34 @@ def _extend(path):
 
 
 def env_file_path(env=None):
-    """Pfad der maschinenspezifischen env-Datei: ORCHESTRA_ENV, sonst ~/.config/orchestra/orchestra.env."""
+    """Path of the machine-specific env file: ORCHESTRA_ENV, else ~/.config/orchestra/orchestra.env."""
     env = os.environ if env is None else env
     return _extend(env.get("ORCHESTRA_ENV") or os.path.join("~", ".config", "orchestra", "orchestra.env"))
 
 
 def user_config_path(env=None):
-    """Pfad der Nutzer-Konfiguration: ORCHESTRA_CONFIG, sonst ~/.config/orchestra/config.toml."""
+    """Path of the user configuration: ORCHESTRA_CONFIG, else ~/.config/orchestra/config.toml."""
     env = os.environ if env is None else env
     return _extend(env.get("ORCHESTRA_CONFIG") or os.path.join("~", ".config", "orchestra", "config.toml"))
 
 
 def read_env_file(path):
-    """orchestra.env NUR als Text lesen: KEY=WERT, #Kommentare, optionale (Passender-)Anführungszeichen.
+    """Read orchestra.env ONLY as text: KEY=VALUE, #comments, optional (matching) quotes.
 
-    Returned: (werte, fehlerhafte_zeilen) — werte: Dict der Namen (ungeprüft, Zuordnung macht lade()),
-    fehlerhafte_zeilen: Liste von (Zeilennummer, Text) für Zeilen ohne KEY=WERT-Form.
+    Returned: (values, broken_lines) — values: dict of names (unchecked, mapping is done by load_config()),
+    broken_lines: list of (line number, text) for lines without KEY=VALUE form.
     """
     values, broken = {}, []
     try:
         with open(path, encoding="utf-8") as file:
             lines = file.read().splitlines()
     except OSError:
-        return values, broken  # nicht vorhandene/lesbare Datei ist kein Fehler (kann fehlen)
+        return values, broken  # missing/unreadable file is not an error (it may be absent)
     for nr, line in enumerate(lines, 1):
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        if line.startswith("export "):  # bash-kompatibel, wenn jemand die Datei per . Quelle
+        if line.startswith("export "):  # bash-compatible in case someone sources the file with .
             line = line[len("export "):].lstrip()
         name, _, value = line.partition("=")
         name = name.strip()
@@ -179,13 +179,13 @@ def read_env_file(path):
 
 
 def _flat_toml(file_content, path):
-    """TOML-Text in geflachte Schlüssel zerlegen; gibt (werte, None) oder (None, Fehlermeldung) zurück."""
+    """Split TOML text into flattened keys; returns (values, None) or (None, error message)."""
     if tomllib is None:
-        return None, f"{path}: TOML-Datei gelesen, aber Python hat kein tomllib (Python >= 3.11 nötig)"
+        return None, f"{path}: cannot read the TOML file, Python has no tomllib (Python >= 3.11 required)"
     try:
         data = tomllib.loads(file_content)
     except tomllib.TOMLDecodeError as exc:
-        return None, f"{path}: kaputte TOML-Datei (Zeile {getattr(exc, 'lineno', '?')}, Spalte {getattr(exc, 'colno', '?')}): {exc}"
+        return None, f"{path}: broken TOML file (line {getattr(exc, 'lineno', '?')}, column {getattr(exc, 'colno', '?')}): {exc}"
     flattened = {}
 
     def flatten(data, prefix=""):
@@ -201,11 +201,11 @@ def _flat_toml(file_content, path):
 
 
 def _read_config_toml(path, allowed, orch_config):
-    """Eine config.toml laden und prüfen. erlaubt: Funktion(schlüssel) -> bool, welche Schlüssel Vorkommen dürfen.
+    """Load and check one config.toml. allowed: function(key) -> bool, which keys may occur.
 
-    Wertet unbekannte/verbotene Schlüssel aus (Meldung an konfig), unbekannte Schlüssel mit
-    ähnlichstem gültigem Namen, und meldet Schlüssel, die nach Zugangsdaten aussehen (ohne Wert).
-    Returned: Dict der gültigen, erlaubten Werte (geflacht).
+    Evaluates unknown/forbidden keys (message to orch_config), unknown keys with the
+    closest valid name, and reports keys that look like credentials (without value).
+    Returned: dict of the valid, allowed values (flattened).
     """
     if not os.path.exists(path):
         return {}
@@ -213,7 +213,7 @@ def _read_config_toml(path, allowed, orch_config):
         with open(path, encoding="utf-8") as file:
             content = file.read()
     except OSError as exc:
-        orch_config.message("error", f"{path}: nicht lesbar: {exc}")
+        orch_config.message("error", f"{path}: not readable: {exc}")
         return {}
     values, errors = _flat_toml(content, path)
     if errors is not None:
@@ -224,68 +224,68 @@ def _read_config_toml(path, allowed, orch_config):
     for name, value in values.items():
         lower = name.lower()
         if name not in SCHEMA and any(part in lower for part in ("token", "password", "api_key")):
-            orch_config.message("error", f"{path}: Schlüssel {name!r} sieht nach Zugangsdaten aus — "
-                                     "bitte nicht in Konfigurationsdateien schreiben (Wert wurde nicht angezeigt)", name)
+            orch_config.message("error", f"{path}: key {name!r} looks like credentials — "
+                                     "please do not write them into configuration files (value was not shown)", name)
             continue
         if not allowed(name):
             if name in SCHEMA:
-                # nur Hinweis: ein fremdes Projekt soll Orchestra auch nicht lahmlegen können
-                orch_config.message("hint", f"{path}: Schlüssel {name!r} darf in dieser Datei nicht gesetzt werden; ignoriert", name)
+                # hint only: a foreign project must not be able to slow Orchestra down either
+                orch_config.message("hint", f"{path}: key {name!r} must not be set in this file; ignored", name)
             else:
                 similar_names = difflib.get_close_matches(name, all_names, n=1, cutoff=0.6)
-                reason = f"unbekannter Schlüssel {name!r}" + (f" — meinten Sie {similar_names[0]!r}?" if similar_names else "")
-                orch_config.message("error", f"{path}: {reason}; ignoriert", name)
+                reason = f"unknown key {name!r}" + (f" — did you mean {similar_names[0]!r}?" if similar_names else "")
+                orch_config.message("error", f"{path}: {reason}; ignored", name)
             continue
         result[name] = value
     return result
 
 
 def _from_environment(name_values, orch_config):
-    """Bekannte Umgebungsvariablen auf Config-Schlüssel bilden; Zahlen-Strings wandeln (später prüfen)."""
+    """Map known environment variables to config keys; convert number strings (check later)."""
     values = {}
     for name, value in name_values.items():
         key_names = ENVIRONMENT_TO_KEYS.get(name)
         if key_names is None:
-            continue  # weitere ORCHESTRA_*-Namen gehören anderen Werkzeugen (z.B. ORCHESTRA_POLL)
+            continue  # other ORCHESTRA_* names belong to other tools (e.g. ORCHESTRA_POLL)
         if name == "SEARXNG_URL" and value.strip() == "":
-            value = "none"  # gesetzt, aber leer = Websuche bewusst aus
-        if SCHEMA[key_names].kind == "zahl":
+            value = "none"  # set but empty = web search deliberately off
+        if SCHEMA[key_names].kind == "number":
             try:
-                value = int(value.strip())  # Umgebungsvariablen sind immer Strings
+                value = int(value.strip())  # environment variables are always strings
             except (AttributeError, ValueError):
-                pass  # Unsinn steht als String in den Werten; pruefe_werte meldet es
+                pass  # nonsense stays as a string in the values; check_values reports it
         values[key_names] = value
     return values
 
 
 def load_config(project=None, env=None):
-    """Konfiguration laden: Werte und Herkunft zu jedem Schlüssel, dazu Meldungen.
+    """Load configuration: values and origin for every key, plus messages.
 
-    Reihenfolge (das Spätere gewinnt): Standard, orchestra.env, Nutzer-config.toml,
-    <projekt>/.orchestra/config.toml, Umgebungsvariablen.
+    Order (the later one wins): defaults, orchestra.env, user config.toml,
+    <project>/.orchestra/config.toml, environment variables.
     """
     env = os.environ if env is None else env
     orch_config = Config()
     for name, sch in SCHEMA.items():
-        orch_config.values[name] = sch.standard
-        orch_config.origin[name] = STANDARD
+        orch_config.values[name] = sch.default
+        orch_config.origin[name] = DEFAULT
 
-    # 1) orchestra.env (nur Text lesen, nie ausführen/ändern)
+    # 1) orchestra.env (read as text only, never execute/change)
     env_path = env_file_path(env)
     env_values, broken_lines = read_env_file(env_path)
     for nr, line in broken_lines:
-        orch_config.message("hint", f"{env_path}: Zeile {nr}: {line!r} ist nicht im Format SCHLÜSSEL=WERT — ignoriert")
+        orch_config.message("hint", f"{env_path}: line {nr}: {line!r} is not in the format KEY=VALUE — ignored")
     for name, value in _from_environment(env_values, orch_config).items():
         orch_config.values[name] = value
         orch_config.origin[name] = ENV_FILE
 
-    # 2) Nutzer-Konfiguration ~/.config/orchestra/config.toml (alle Schlüssel erlaubt)
+    # 2) user configuration ~/.config/orchestra/config.toml (all keys allowed)
     user_path = user_config_path(env)
     for name, value in _read_config_toml(user_path, lambda n: n in SCHEMA, orch_config).items():
         orch_config.values[name] = value
         orch_config.origin[name] = USER_CONFIG
 
-    # 3) Projekt-Konfiguration <projekt>/.orchestra/config.toml (nur PROJEKT_ERLAUBT)
+    # 3) project configuration <project>/.orchestra/config.toml (only PROJECT_ALLOWED)
     if project:
         path = os.path.join(project, ".orchestra", "config.toml")
         allowed = lambda name: name in PROJECT_ALLOWED
@@ -293,7 +293,7 @@ def load_config(project=None, env=None):
             orch_config.values[name] = value
             orch_config.origin[name] = PROJECT_CONFIG
 
-    # 4) Umgebungsvariablen (gewinnen immer)
+    # 4) environment variables (always win)
     for name, value in _from_environment(dict(env), orch_config).items():
         orch_config.values[name] = value
         orch_config.origin[name] = ENVIRONMENT
@@ -304,14 +304,14 @@ def load_config(project=None, env=None):
 
 
 def validate(orch_config, name):
-    """Wert eines Schlüssels; ist er ungültig (in check und get gemeldet), der Standardwert."""
+    """Value of a key; if it is invalid (reported in check and get), the default value."""
     if any(m["key"] == name for m in orch_config.errors):
-        return SCHEMA[name].standard if SCHEMA[name].standard is not None else SCHEMA["workers.model"].standard
+        return SCHEMA[name].default if SCHEMA[name].default is not None else SCHEMA["workers.model"].default
     return orch_config.values[name]
 
 
 def _inherit_from_workers_model(orch_config):
-    """Rollenmodelle ohne eigenen Eintrag übernehmen workers.model (Herkunft: geerbt)."""
+    """Role models without their own entry take over workers.model (origin: inherited)."""
     for role in ROLES:
         name = f"workers.roles.{role}.model"
         if orch_config.values[name] is None:
@@ -320,34 +320,34 @@ def _inherit_from_workers_model(orch_config):
 
 
 def check_values(orch_config):
-    """Typen, Bereiche und erlaubte Werte der ENDGÜLTIGEN Werte prüfen; Meldungen an konfig."""
+    """Check types, ranges and allowed values of the FINAL values; messages to orch_config."""
     for name, sch in SCHEMA.items():
         value = orch_config.values[name]
         origin = orch_config.origin[name]
         if origin == INHERITED:
-            continue  # erbt einen bereits geprüften Wert
-        if sch.kind == "zahl":
+            continue  # inherits an already checked value
+        if sch.kind == "number":
             if isinstance(value, bool):
-                orch_config.message("error", f"{name}: wahr/falsch ist keine Zahl (Herkunft: {origin})", name)
+                orch_config.message("error", f"{name}: true/false is not a number (origin: {origin})", name)
             elif not isinstance(value, int):
-                orch_config.message("error", f"{name}: {value!r} ist keine ganze Zahl (Herkunft: {origin})", name)
+                orch_config.message("error", f"{name}: {value!r} is not an integer (origin: {origin})", name)
             elif sch.min is not None and value < sch.min:
-                orch_config.message("error", f"{name}: {value} ist kleiner als {sch.min} (Herkunft: {origin})", name)
+                orch_config.message("error", f"{name}: {value} is smaller than {sch.min} (origin: {origin})", name)
         elif sch.kind == "text":
             if not isinstance(value, str) or not value.strip():
-                orch_config.message("error", f"{name}: {value!r} ist kein nicht-leerer Text (Herkunft: {origin})", name)
-        elif sch.kind == "aufzaehlung":
+                orch_config.message("error", f"{name}: {value!r} is not a non-empty text (origin: {origin})", name)
+        elif sch.kind == "choice":
             if value not in sch.allowed_names:
-                orch_config.message("error", f"{name}: {value!r} ist nicht einer von {', '.join(map(repr, sch.allowed_names))} (Herkunft: {origin})", name)
+                orch_config.message("error", f"{name}: {value!r} is not one of {', '.join(map(repr, sch.allowed_names))} (origin: {origin})", name)
         elif sch.kind == "service":
             ok = isinstance(value, str) and (value == "none" and sch.allow_none or value.startswith(("http://", "https://")))
             if not ok:
-                expected = "eine http(s)-Adresse oder \"none\"" if sch.allow_none else "eine http(s)-Adresse"
-                orch_config.message("error", f"{name}: {value!r} ist nicht {expected} (Herkunft: {origin})", name)
+                expected = "an http(s) address or \"none\"" if sch.allow_none else "an http(s) address"
+                orch_config.message("error", f"{name}: {value!r} is not {expected} (origin: {origin})", name)
 
 
 def _ollama_request(base, endpoint, data=None, time_limit=5.0):
-    """An Ollama anfragen (GET ohne daten, POST mit JSON-daten) und Antwort als JSON zurückgeben."""
+    """Query Ollama (GET without data, POST with JSON data) and return the answer as JSON."""
     if data is None:
         query = urllib.request.Request(base.rstrip("/") + endpoint)
     else:
@@ -361,8 +361,8 @@ def _ollama_request(base, endpoint, data=None, time_limit=5.0):
 
 
 def _num_ctx_of_variant(show):
-    """Eingestelltes num_ctx der Modellvariante, sonst None. Es steht als Zeile im Textfeld `parameters`.
-    `<architektur>.context_length` ist nur die Obergrenze des Modells und sagt darüber nichts."""
+    """Configured num_ctx of the model variant, else None. It appears as a line in the `parameters` text field.
+    `<architecture>.context_length` is only the model's upper limit and says nothing more."""
     parameter = show.get("parameters") if isinstance(show, dict) else None
     for line in parameter.splitlines() if isinstance(parameter, str) else ():
         part_list = line.split()
@@ -372,15 +372,15 @@ def _num_ctx_of_variant(show):
 
 
 def check_ollama(orch_config, time_limit=5.0):
-    """Modelle mit Präfix ollama/ gegen den Ollama-Server prüfen; Meldungen an konfig.
+    """Check models with the ollama/ prefix against the Ollama server; messages to orch_config.
 
-    - Modell fehlt auf dem Server (/api/tags)            → Fehler
-    - workers.context != num_ctx der Modellvariante (/api/show) → Fehler
-    - Server nicht erreichbar oder num_ctx nicht angegeben → nur Hinweis, kein Fehler
+    - model missing on the server (/api/tags)            → error
+    - workers.context != num_ctx of the model variant (/api/show) → error
+    - server unreachable or num_ctx not given → hint only, no error
     """
     base = orch_config.values.get("services.ollama")
     if not isinstance(base, str) or not base.startswith(("http://", "https://")):
-        return orch_config  # ungültige Adresse ist schon von pruefe_werte gemeldet worden
+        return orch_config  # invalid address was already reported by check_values
     model_names = []
     for name in ("workers.model", "master.model") + tuple(f"workers.roles.{r}.model" for r in ROLES):
         value = orch_config.values.get(name)
@@ -394,35 +394,35 @@ def check_ollama(orch_config, time_limit=5.0):
         tags = _ollama_request(base, "/api/tags", None, time_limit)
         present = {m.get("name") for m in tags.get("models", []) if isinstance(m, dict)}
     except (urllib.error.URLError, OSError, ValueError) as exc:
-        orch_config.message("hint", f"Ollama unter {base} nicht erreichbar ({exc}); Modellprüfung übersprungen")
+        orch_config.message("hint", f"Ollama at {base} unreachable ({exc}); model check skipped")
         return orch_config
 
     context = orch_config.values.get("workers.context")
     for short in model_names:
-        # "qwen4" ohne Tag findet auch "qwen4:latest"; sonst exakter Vergleich.
+        # "qwen4" without tag also finds "qwen4:latest"; otherwise exact comparison.
         found = short in present or (":" not in short and f"{short}:latest" in present)
         if not found:
-            orch_config.message("error", f"Modell {short!r} (workers.model o.ä.) fehlt auf dem Ollama-Server {base}")
+            orch_config.message("error", f"model {short!r} (workers.model or similar) is missing on the Ollama server {base}")
             continue
         try:
             show = _ollama_request(base, "/api/show", {"name": short}, time_limit)
         except (urllib.error.URLError, OSError, ValueError) as exc:
-            orch_config.message("hint", f"Ollama {base}: /api/show für {short!r} nicht abfragbar ({exc})")
+            orch_config.message("hint", f"Ollama {base}: /api/show not queryable for {short!r} ({exc})")
             continue
         ctx = _num_ctx_of_variant(show)
         if ctx is None:
-            orch_config.message("hint", f"Ollama {base}: num_ctx für {short!r} nicht angegeben; Kontextabgleich übersprungen")
+            orch_config.message("hint", f"Ollama {base}: num_ctx not given for {short!r}; context comparison skipped")
         elif isinstance(context, int) and ctx != context:
-            orch_config.message("error", f"workers.context={context} ungleich num_ctx={ctx} der Modellvariante {short!r} ({base})")
+            orch_config.message("error", f"workers.context={context} not equal to num_ctx={ctx} of the model variant {short!r} ({base})")
     return orch_config
 
 
 # ---------------------------------------------------------------------------
-# opencode.jsonc erzeugen
+# generate opencode.jsonc
 # ---------------------------------------------------------------------------
 
 TEMPLATE = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "config", "opencode", "opencode.jsonc")
-OUTPUT_LIMIT = 16384   # höchstens so viele Token je Antwort, bei kleinem Kontext ein Viertel davon
+OUTPUT_LIMIT = 16384   # at most this many tokens per answer, with a small context a quarter of it
 
 
 def opencode_path():
@@ -430,12 +430,12 @@ def opencode_path():
 
 
 def render_opencode(orch_config):
-    """Text der opencode.jsonc aus Vorlage und Konfiguration. ValueError bei nicht unterstütztem Modell."""
+    """Text of the opencode.jsonc from template and configuration. ValueError on unsupported model."""
     models = []
     for name in ("workers.model",) + tuple(f"workers.roles.{r}.model" for r in ROLES):
         provider, _, short = orch_config.values[name].partition("/")
         if provider != "ollama" or not short:
-            raise ValueError(f"{name}: {orch_config.values[name]!r} wird nicht unterstützt, nur ollama/<modell>")
+            raise ValueError(f"{name}: {orch_config.values[name]!r} is not supported, only ollama/<model>")
         if short not in models:
             models.append(short)
     context = orch_config.values["workers.context"]
@@ -445,7 +445,7 @@ def render_opencode(orch_config):
     for service, line in (("services.memory", '"memory":'), ("services.search", '"searxng":')):
         if orch_config.values[service] == "none":
             lines = [z for z in lines if not z.lstrip().startswith(line)]
-    if orch_config.values["services.search"] == "none":   # memory ist dann der letzte Eintrag: kein Komma dahinter
+    if orch_config.values["services.search"] == "none":   # memory is then the last entry: no comma after it
         lines = [z.rstrip(",") if z.lstrip().startswith('"memory":') else z for z in lines]
     text = "\n".join(lines) + "\n"
     for placeholder, value in (
@@ -458,20 +458,20 @@ def render_opencode(orch_config):
 
 
 def check_opencode(orch_config):
-    """Hinweis, wenn die installierte opencode.jsonc nicht dem entspricht, was `apply` erzeugen würde."""
+    """Hint when the installed opencode.jsonc does not match what `apply` would generate."""
     try:
         with open(opencode_path(), encoding="utf-8") as fh:
             actual_text = fh.read()
         if actual_text != render_opencode(orch_config):
-            orch_config.message("hint", f"{opencode_path()} weicht von der Konfiguration ab: orchestra config apply")
+            orch_config.message("hint", f"{opencode_path()} differs from the configuration: orchestra config apply")
     except OSError:
-        orch_config.message("hint", f"{opencode_path()} fehlt: orchestra config apply")
+        orch_config.message("hint", f"{opencode_path()} missing: orchestra config apply")
     except ValueError as exc:
         orch_config.message("error", str(exc))
 
 
 def write_opencode(text, target):
-    """Schreiben, wenn sich etwas ändert; die bisherige Datei bleibt als .bak-<n> liegen. Rückgabe: deren Pfad oder None."""
+    """Write when something changes; the previous file remains as .bak-<n>. Returns: its path or None."""
     old = None
     if os.path.exists(target):
         with open(target, encoding="utf-8") as fh:
@@ -499,29 +499,29 @@ def _show_values(orch_config):
 
 def _show_messages(orch_config):
     for m in orch_config.messages:
-        prefix = "ERROR" if m["art"] == "error" else "Hinweis"
+        prefix = "ERROR" if m["level"] == "error" else "Hint"
         print(f"{prefix}: {m['text']}")
 
 
 def main(argv=None, env=None):
-    """Kommandozeile: show | check | get <schlüssel>. Returned den Exit-Code."""
+    """Command line: show | check | get <key>. Returns the exit code."""
     argv = sys.argv[1:] if argv is None else list(argv)
     env = os.environ if env is None else env
     command = argv[0] if argv else "show"
 
     if command == "get":
         if len(argv) != 2:
-            print("usage: orch_config.py get <schlüssel>", file=sys.stderr)
+            print("usage: orch_config.py get <key>", file=sys.stderr)
             return 1
         orch_config = load_config(project=os.getcwd(), env=env)
         for m in orch_config.errors:
             print(f"ERROR: {m['text']}", file=sys.stderr)
-        # Abbrechen bei unlesbarer Datei (ohne Schlüssel) oder ungültigem Wert des gefragten Schlüssels;
-        # ein Tippfehler an anderer Stelle hält den Lauf nicht auf.
+        # Abort on an unreadable file (without keys) or an invalid value of the requested key;
+        # a typo elsewhere does not hold up the run.
         if any(m["key"] in (None, argv[1]) for m in orch_config.errors):
             return 1
         if argv[1] not in orch_config.values:
-            print(f"ERROR: unbekannter Schlüssel {argv[1]!r}", file=sys.stderr)
+            print(f"ERROR: unknown key {argv[1]!r}", file=sys.stderr)
             return 1
         print(orch_config.values[argv[1]])
         return 0
@@ -537,20 +537,20 @@ def main(argv=None, env=None):
         return 1 if (command == "check" and orch_config.errors) else 0
 
     if command == "apply":
-        orch_config = load_config(env=env)   # ohne Projektdatei: opencode.jsonc gilt für alle Projekte
+        orch_config = load_config(env=env)   # without project file: opencode.jsonc applies to all projects
         _show_messages(orch_config)
         if orch_config.errors:
-            print("Nichts geändert.", file=sys.stderr)
+            print("Nothing changed.", file=sys.stderr)
             return 1
         try:
             backup = write_opencode(render_opencode(orch_config), opencode_path())
         except (OSError, ValueError) as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             return 1
-        print(f"{opencode_path()} ist aktuell." + (f" Vorige Fassung: {backup}" if backup else ""))
+        print(f"{opencode_path()} is up to date." + (f" Previous version: {backup}" if backup else ""))
         return 0
 
-    print("usage: orch_config.py [show|check|apply|get <schlüssel>]", file=sys.stderr)
+    print("usage: orch_config.py [show|check|apply|get <key>]", file=sys.stderr)
     return 1
 
 

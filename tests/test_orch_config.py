@@ -1,7 +1,7 @@
-"""Tests für tools/orch_config.py (zentrale Konfiguration, Auftrag t4a-konfig).
+"""Tests for tools/orch_config.py (central configuration).
 
-Nur unittest und temporäre Dateien; es wird nichts installiert und nichts ins echte
-~/.config geschrieben (jede lade()ruft bekommt ein isoliertes env-Dict).
+Only unittest and temporary files; nothing is installed and nothing is written to the real
+~/.config (every load_config() call gets an isolated env dict).
 """
 import contextlib
 import io
@@ -22,7 +22,7 @@ import orch_config  # noqa: E402
 
 
 def empty_env(tmp):
-    """env-Dict, das jede Konfigurationsdatei auf einen nicht vorhandenen Pfad zeigt."""
+    """env dict that points every configuration file at a nonexistent path."""
     return {
         "ORCHESTRA_ENV": os.path.join(tmp, "gibt-es-nicht.env"),
         "ORCHESTRA_CONFIG": os.path.join(tmp, "gibt-es-nicht.toml"),
@@ -49,7 +49,7 @@ class TestDefaults(unittest.TestCase):
         }
         for name, value in expected.items():
             self.assertEqual(k.values[name], value, name)
-            self.assertEqual(k.origin[name], orch_config.STANDARD, name)
+            self.assertEqual(k.origin[name], orch_config.DEFAULT, name)
         self.assertEqual(k.errors, [])
         self.assertEqual(k.hints, [])
 
@@ -75,7 +75,7 @@ class TestEnvFile(unittest.TestCase):
 
     def test_key_value_comments_quotes_and_export(self):
         self.write_file(
-            "# Kommentar\n"
+            "# comment\n"
             "\n"
             "ORCHESTRA_MAX_WORKERS=4\n"
             'export ORCHESTRA_MAX_COMPACTIONS="7"\n'
@@ -99,7 +99,7 @@ class TestEnvFile(unittest.TestCase):
         self.assertEqual(k.values["services.search"], "http://127.0.0.1:8888")
 
     def test_foreign_names_in_env_file_not_handled(self):
-        # ORCHESTRA_POLL nutzt run_worker; konfig soll solche Namen in Ruhe lassen.
+        # ORCHESTRA_POLL is used by run_worker; the config tool should leave such names alone.
         self.write_file("ORCHESTRA_POLL=3\nORCHESTRA_MAX_WORKERS=2\n")
         k = orch_config.load_config(project=None, env=self.env)
         self.assertEqual(k.values["workers.max_parallel"], 2)
@@ -107,11 +107,11 @@ class TestEnvFile(unittest.TestCase):
         self.assertEqual(k.errors, [])
 
     def test_broken_line_is_only_a_hint(self):
-        self.write_file("das ist kein zuweisung\nORCHESTRA_MAX_WORKERS=2\n")
+        self.write_file("this is not an assignment\nORCHESTRA_MAX_WORKERS=2\n")
         k = orch_config.load_config(project=None, env=self.env)
         self.assertEqual(len(k.errors), 0)
         self.assertEqual(len(k.hints), 1)
-        self.assertIn("Zeile 1", k.hints[0]["text"])
+        self.assertIn("line 1", k.hints[0]["text"])
         self.assertEqual(k.values["workers.max_parallel"], 2)
 
     def test_env_file_is_not_modified(self):
@@ -126,35 +126,35 @@ class TestEnvFile(unittest.TestCase):
 
 
 class TestOrder(unittest.TestCase):
-    """Standard < orchestra.env < Nutzer-config.toml < Projekt-config.toml < Umgebung."""
+    """default < orchestra.env < user config.toml < project config.toml < environment."""
 
     def test_every_source_overrides_the_previous(self):
         with tempfile.TemporaryDirectory() as tmp:
             env = empty_env(tmp)
             with open(env["ORCHESTRA_ENV"], "w", encoding="utf-8") as f:
-                f.write("ORCHESTRA_MAX_WORKERS=2\nORCHESTRA_MEMORY_URL=http://aus-env-datei/\n")
+                f.write("ORCHESTRA_MAX_WORKERS=2\nORCHESTRA_MEMORY_URL=http://from-env-file/\n")
             with open(env["ORCHESTRA_CONFIG"], "w", encoding="utf-8") as f:
-                f.write('[workers]\nmax_parallel = 3\nmax_compactions = 1\n[master]\nmode = "schnell"\n[services]\nmemory = "http://aus-nutzer/"\n')
+                f.write('[workers]\nmax_parallel = 3\nmax_compactions = 1\n[master]\nmode = "schnell"\n[services]\nmemory = "http://from-user/"\n')
             project = os.path.join(tmp, "project")
             os.makedirs(os.path.join(project, ".orchestra"))
-            # Projektdatei darf nur master.mode, workers.max_compactions, workers.timeout_minutes.
+            # The project file may only contain master.mode, workers.max_compactions, workers.timeout_minutes.
             with open(os.path.join(project, ".orchestra", "config.toml"), "w", encoding="utf-8") as f:
                 f.write('[workers]\nmax_compactions = 4\n[master]\nmode = "sparsam"\n')
-            # Umgebung gewinnt über alles
+            # The environment beats everything
             env2 = dict(env, ORCHESTRA_MAX_WORKERS="5")
             config_env_only = orch_config.load_config(project=None, env=env)
-            self.assertEqual(config_env_only.values["workers.max_parallel"], 3)  # Nutzerdatei schlägt env-Datei
+            self.assertEqual(config_env_only.values["workers.max_parallel"], 3)  # the user file beats the env file
             self.assertEqual(config_env_only.origin["workers.max_parallel"], orch_config.USER_CONFIG)
             config_project = orch_config.load_config(project=project, env=env)
             self.assertEqual(config_project.values["workers.max_compactions"], 4)
             self.assertEqual(config_project.origin["workers.max_compactions"], orch_config.PROJECT_CONFIG)
-            # Nicht in der Projekt-Whitelist: bleibt aus der Nutzerdatei
+            # Not in the project whitelist: stays as it comes from the user file
             self.assertEqual(config_project.values["workers.max_parallel"], 3)
             config_environment = orch_config.load_config(project=project, env=env2)
             self.assertEqual(config_environment.values["workers.max_parallel"], 5)
             self.assertEqual(config_environment.origin["workers.max_parallel"], orch_config.ENVIRONMENT)
-            # memory: env-Datei -> Nutzerdatei
-            self.assertEqual(config_env_only.values["services.memory"], "http://aus-nutzer/")
+            # memory: env file -> user file
+            self.assertEqual(config_env_only.values["services.memory"], "http://from-user/")
             self.assertEqual(config_env_only.origin["services.memory"], orch_config.USER_CONFIG)
 
 
@@ -188,7 +188,7 @@ class TestUserConfigToml(unittest.TestCase):
         self.assertEqual(len(k.errors), 1)
         text = k.errors[0]["text"]
         self.assertIn("max_paralell", text)
-        self.assertIn("workers.max_parallel", text)  # ähnlichster gültiger Name
+        self.assertIn("workers.max_parallel", text)  # closest valid name
 
     def test_key_that_looks_like_credentials_is_reported_without_value(self):
         self.write_file('[master]\napi_key = "geheim123"\n[services]\npasswort = "x"\n')
@@ -199,9 +199,9 @@ class TestUserConfigToml(unittest.TestCase):
             self.assertNotIn("x\"", m["text"])
 
     def test_every_known_key_settable_in_user_file(self):
-        for name, sch in orch_config.SCHEMA.items():   # budget_tokens sah einmal wie ein Zugangsdatum aus
+        for name, sch in orch_config.SCHEMA.items():   # budget_tokens once looked like a credential
             with self.subTest(name):
-                value = sch.standard if sch.standard is not None else "ollama/x"
+                value = sch.default if sch.default is not None else "ollama/x"
                 self.write_file(f"{name} = {json.dumps(value)}\n")
                 k = orch_config.load_config(env=self.env)
                 self.assertEqual((k.origin[name], k.errors), (orch_config.USER_CONFIG, []))
@@ -212,10 +212,10 @@ class TestUserConfigToml(unittest.TestCase):
         self.assertEqual(len(k.errors), 1)
         text = k.errors[0]["text"]
         self.assertIn(self.path, text)
-        self.assertIn("Zeile 1", text)
+        self.assertIn("line 1", text)
 
     def test_unloadable_toml_file_is_an_error(self):
-        os.makedirs(self.path, exist_ok=True)  # Ordner statt Datei → nicht lesbar
+        os.makedirs(self.path, exist_ok=True)  # folder instead of file → not readable
         k = self.load_config()
         self.assertEqual(len(k.errors), 1)
         self.assertIn(self.path, k.errors[0]["text"])
@@ -240,7 +240,7 @@ class TestUserConfigToml(unittest.TestCase):
 
 
 class TestProjectConfigToml(unittest.TestCase):
-    """Die Projektdatei darf nur master.mode, workers.max_compactions, workers.timeout_minutes setzen."""
+    """The project file may only set master.mode, workers.max_compactions, workers.timeout_minutes."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -264,26 +264,27 @@ class TestProjectConfigToml(unittest.TestCase):
         self.assertEqual(k.errors, [])
 
     def test_forbidden_keys_are_ignored_and_reported(self):
-        # Ein fremdes Repository darf weder Adressen noch Modelle umleiten.
+        # A foreign repository must not redirect addresses or models.
+        # The non-ASCII value below is deliberate: it exercises UTF-8 handling in the config parser.
         self.write_file(
-            '[master]\nmode = "sparsam"\nmodel = "ollama/bösartig"\n'
-            '[workers]\nmodel = "ollama/bösartig"\nmax_parallel = 99\n'
-            '[services]\nollama = "http://angreifer:11434"\n'
+            '[master]\nmode="sparsam"\nmodel="ollama/bösartig"\n'
+            '[workers]\nmodel="ollama/bösartig"\nmax_parallel=99\n'
+            '[services]\nollama = "http://attacker:11434"\n'
         )
         k = orch_config.load_config(project=self.project, env=self.env)
-        self.assertEqual(k.values["master.mode"], "sparsam")  # Erlaubtes wirkt
-        self.assertEqual(k.values["master.model"], "default")  # Verbotenes bleibt Standard
+        self.assertEqual(k.values["master.mode"], "sparsam")  # what is allowed takes effect
+        self.assertEqual(k.values["master.model"], "default")  # what is forbidden stays at the default
         self.assertEqual(k.values["workers.model"], "ollama/qwen4_64k:latest")
         self.assertEqual(k.values["workers.max_parallel"], 1)
         self.assertEqual(k.values["services.ollama"], "http://127.0.0.1:11434")
-        self.assertEqual(k.errors, [])  # ein fremdes Projekt soll Orchestra auch nicht lahmlegen
+        self.assertEqual(k.errors, [])  # a foreign project should not cripple Orchestra either
         reported = " ".join(m["text"] for m in k.hints)
         self.assertEqual(len(k.hints), 4)  # master.model, workers.model, workers.max_parallel, services.ollama
         self.assertIn("master.model", reported)
         self.assertIn("workers.model", reported)
         self.assertIn("workers.max_parallel", reported)
         self.assertIn("services.ollama", reported)
-        self.assertNotIn("angreifer", reported)  # fremde Adresse wird nie übernommen
+        self.assertNotIn("attacker", reported)  # a foreign address is never taken over
 
     def test_unknown_key_in_project_file_is_reported(self):
         self.write_file('[ui]\nherdr = "none"\n')
@@ -338,7 +339,7 @@ class TestValueValidation(unittest.TestCase):
         return repr(value)
 
     def load_with(self, **values):
-        """Konfiguration mit Nutzereinstellungen bauen (via ORCHESTRA_CONFIG) und laden."""
+        """Build a configuration with user settings (via ORCHESTRA_CONFIG) and load it."""
         with tempfile.TemporaryDirectory() as tmp:
             env = empty_env(tmp)
             table_text = {}
@@ -356,7 +357,7 @@ class TestValueValidation(unittest.TestCase):
     def test_true_is_not_a_number(self):
         k = self.load_with(**{"workers.max_parallel": True})
         self.assertEqual(len(k.errors), 1)
-        self.assertIn("wahr/falsch", k.errors[0]["text"])
+        self.assertIn("true/false", k.errors[0]["text"])
 
     def test_max_parallel_range(self):
         self.assertTrue(any("max_parallel" in m["text"] for m in self.load_with(**{"workers.max_parallel": 0}).errors))
@@ -384,11 +385,11 @@ class TestValueValidation(unittest.TestCase):
 
 
 class TestOllamaCheck(unittest.TestCase):
-    """pruefe_ollama gegen einen lokalen Stub-Server, der /api/tags und /api/show bedient."""
+    """check_ollama against a local stub server that serves /api/tags and /api/show."""
 
     def setUp(self):
-        # Zustand des Stubs: welche Modelle vorhanden sind, welche num_ctx melden.
-        self.models = {}  # name -> num_ctx oder None
+        # State of the stub: which models exist, which num_ctx they report.
+        self.models = {}  # name -> num_ctx or None
 
         test = self
 
@@ -417,7 +418,7 @@ class TestOllamaCheck(unittest.TestCase):
                     name = query.get("name")
                     if name in test.models:
                         ctx = test.models[name]
-                        # Wie das echte Ollama: num_ctx steht in `parameters`, context_length ist die Obergrenze.
+                        # Like real Ollama: num_ctx is in `parameters`, context_length is the upper limit.
                         parameter = "temperature 1" + ("" if ctx is None else f"\nnum_ctx                        {ctx}")
                         self._send({"parameters": parameter, "model_info": {"qwen4.context_length": 1048576}})
                     else:
@@ -432,11 +433,11 @@ class TestOllamaCheck(unittest.TestCase):
         self.base = f"http://127.0.0.1:{port}"
 
     def load_config(self, model="ollama/qwen4:latest", context=65536):
-        """Konfiguration mit Ollama-Adresse des Stubs bauen (via Umgebungs-Namen)."""
+        """Build a configuration with the stub's Ollama address (via environment names)."""
         with tempfile.TemporaryDirectory() as tmp:
             env = dict(empty_env(tmp), ORCHESTRA_OLLAMA_URL=self.base)
             k = orch_config.load_config(project=None, env=env)
-        # Testwerte setzen — Rollenmodelle würden per Erben nachziehen, hier direkt.
+        # Set the test values — role models would follow via inheritance, here directly.
         k.values["workers.model"] = model
         for role in orch_config.ROLES:
             k.values[f"workers.roles.{role}.model"] = model
@@ -472,7 +473,7 @@ class TestOllamaCheck(unittest.TestCase):
         self.assertEqual(len(k.hints), 1)
 
     def test_without_ollama_models_nothing_is_asked(self):
-        # Adresse zeigt auf einen toten Port, aber kein ollama/-Modell → keine Meldung.
+        # Address points at a dead port, but no ollama/ model → no message.
         with tempfile.TemporaryDirectory() as tmp:
             env = dict(empty_env(tmp), ORCHESTRA_OLLAMA_URL="http://127.0.0.1:1")
             k = orch_config.load_config(project=None, env=env)
@@ -494,11 +495,11 @@ class TestOllamaCheck(unittest.TestCase):
         orch_config.check_ollama(k)
         self.assertEqual(k.errors, [])
         self.assertEqual(len(k.hints), 1)
-        self.assertIn("nicht erreichbar", k.hints[0]["text"])
+        self.assertIn("unreachable", k.hints[0]["text"])
 
 
 class TestCLI(unittest.TestCase):
-    """main() mit isoliertem env; geprüft werden Exit-Code und ausgegebene Werte."""
+    """main() with an isolated env; checks exit code and printed values."""
 
     def call(self, argv, env):
         stdout, stderr = io.StringIO(), io.StringIO()
@@ -548,7 +549,7 @@ class TestCLI(unittest.TestCase):
 
 
 class TestApply(unittest.TestCase):
-    """opencode.jsonc aus Vorlage und Konfiguration."""
+    """opencode.jsonc from template and configuration."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -563,11 +564,11 @@ class TestApply(unittest.TestCase):
         return k
 
     def read_events(self, k):
-        """Erzeugtes JSONC ohne Kommentarzeilen und Zeilenend-Kommentare als JSON."""
+        """Generated JSONC as JSON, without comment lines and end-of-line comments."""
         text = orch_config.render_opencode(k)
         self.assertNotIn("__", re.sub(r"//.*", "", text))
         text = re.sub(r"(?m)(^|[\s,{])//.*$", r"\1", text)
-        return json.loads(text)   # streng: auch ein überzähliges Komma fällt auf
+        return json.loads(text)   # strict: even a superfluous comma is caught
 
     def test_model_and_context_in_all_places(self):
         d = self.read_events(self.config_values(workers__model="ollama/a:1", workers__context=32768,
@@ -593,11 +594,11 @@ class TestApply(unittest.TestCase):
     def test_write_preserves_manual_changes(self):
         self.assertEqual(orch_config.write_opencode("new", self.target), None)
         with open(self.target, "a", encoding="utf-8") as fh:
-            fh.write("von Hand")
-        backup = orch_config.write_opencode("neuer", self.target)
+            fh.write("by hand")
+        backup = orch_config.write_opencode("newer", self.target)
         with open(backup, encoding="utf-8") as fh:
-            self.assertIn("von Hand", fh.read())
-        self.assertIsNone(orch_config.write_opencode("neuer", self.target))   # unverändert: keine weitere Sicherung
+            self.assertIn("by hand", fh.read())
+        self.assertIsNone(orch_config.write_opencode("newer", self.target))   # unchanged: no further backup
 
 
 if __name__ == "__main__":

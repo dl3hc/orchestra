@@ -229,13 +229,13 @@ def render_toml(values, profile, target):
     section = None
     for name in SCHEMA:
         group, _, short = name.rpartition(".")
-        standard, value = SCHEMA[name].standard, values.get(name)
+        standard, value = SCHEMA[name].default, values.get(name)
         if group != section:
             section = group
             lines += ["", f"[{group}]"]
         lines.append(f"# {DESCRIPTION.get(name, name)}")
         if standard is None and value is None:
-            lines.append(f"# {short} = {_toml_value(SCHEMA['workers.model'].standard)}")
+            lines.append(f"# {short} = {_toml_value(SCHEMA['workers.model'].default)}")
         elif value == standard:
             lines.append(f"# {short} = {_toml_value(standard)}")
         else:
@@ -448,7 +448,7 @@ def _setup(yes, profile, env):
     herdr = "none" if not detected.herdr else "auto"
 
     # Eigene Einstellungen aus config.toml und orchestra.env bleiben, soweit die Einrichtung sie nicht neu bestimmt.
-    values = {name: old.values[name] if old.origin[name] in (USER_CONFIG, ENV_FILE) else sch.standard
+    values = {name: old.values[name] if old.origin[name] in (USER_CONFIG, ENV_FILE) else sch.default
              for name, sch in SCHEMA.items()}
     values.update({
         "services.ollama": detected.ollama_base,
