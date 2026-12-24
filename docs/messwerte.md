@@ -27,7 +27,7 @@ Reicht der Kontext nicht, fasst OpenCode zusammen und arbeitet weiter. Gemessen 
 Viele Komprimierungen kosten Genauigkeit, deshalb hält ein Worker nach mehr als 5 an. Die Zusammenfassung auf Vorrat ist
 aus (`"background": false`), weil der Worker dabei bis zu 59 s stillstand. Bei 64k `num_batch` **nicht** auf 2048 setzen:
 Das Modell passt dann nicht mehr in den VRAM, und das Schreiben fällt von 108 auf 55 tok/s.
-Neu messen: `tools/bench_ctx.py` (Tempo) und `tools/bench_suite.py` (ganze Aufträge).
+Neu messen: `tools/bench_ctx.py` (Tempo) und `tools/bench_suite.py` (ganze Aufträge, siehe README, „Benchmark“).
 
 ## Parallele Worker (gemessen am 2026-12-19 auf dem Ollama-Server)
 **Ein Worker zur Zeit** (durchgesetzt mit `ORCHESTRA_MAX_WORKERS=1`). Ein zweiter lohnt sich nur, wenn einer davon viel auf anderes wartet als auf das

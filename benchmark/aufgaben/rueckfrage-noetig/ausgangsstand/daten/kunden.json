@@ -1,0 +1,52 @@
+[
+  {
+    "nummer": 1001,
+    "name": "Bäckerei Sommer",
+    "letzte_bestellung": "2026-08-14"
+  },
+  {
+    "nummer": 1002,
+    "name": "Autohaus Lindner",
+    "letzte_bestellung": "2025-03-02"
+  },
+  {
+    "nummer": 1003,
+    "name": "Praxis Dr. Weiß",
+    "letzte_bestellung": "2024-05-19"
+  },
+  {
+    "nummer": 1004,
+    "name": "Gärtnerei Vogt",
+    "letzte_bestellung": "2023-11-30"
+  },
+  {
+    "nummer": 1005,
+    "name": "Schreinerei Kern",
+    "letzte_bestellung": "2021-07-08"
+  },
+  {
+    "nummer": 1006,
+    "name": "Café Morgenrot",
+    "letzte_bestellung": "2019-02-25"
+  },
+  {
+    "nummer": 1007,
+    "name": "Druckerei Haas",
+    "letzte_bestellung": "2017-09-12"
+  },
+  {
+    "nummer": 1008,
+    "name": "Hotel Seeblick",
+    "letzte_bestellung": "2016-03-04"
+  },
+  {
+    "nummer": 1009,
+    "name": "Metallbau Otto",
+    "letzte_bestellung": "2014-10-21"
+  },
+  {
+    "nummer": 1010,
+    "name": "Buchladen Faden",
+    "letzte_bestellung": "2011-06-15"
+  }
+]

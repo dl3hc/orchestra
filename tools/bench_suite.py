@@ -6,13 +6,16 @@ Befehle (nur Python-Standardbibliothek, Python >= 3.10):
     bench_suite.py setup DIR [--small-ctx N]   Messprojekt (Git-Repo) anlegen
     bench_suite.py begin DIR TASK              Startzeit nach .orchestra/bench.json
     bench_suite.py end DIR TASK                Endzeit nach .orchestra/bench.json
-    bench_suite.py run DIR --round LABEL …    unbeaufsichtigter Worker-Lauf
+    bench_suite.py run DIR --round LABEL …    Aufgaben über `orchestra run` messen (tools/bench_lauf.py)
+    bench_suite.py run DIR --round LABEL --weg worker   bisheriger Weg über `orchestra worker`
     bench_suite.py check DIR TASK              objektive Prüfung (a/b/c am Präfix)
     bench_suite.py report DIR [--claude-log F] [--json]   Auswertungstabelle
+    bench_suite.py vergleich A B [--json]      zwei Runden aus `run --weg run` vergleichen
+                                               (tools/bench_vergleich.py)
 
 Die 30 Messberichte werden deterministisch mit random.Random(42) erzeugt; `check`
 rechnet die Lösung mit demselben Seed neu, deshalb steht sie nie im Testprojekt.
-Jede Runde braucht ein frisches DIR (setup), sonst findet der Worker fertige Arbeit vor.
+Mit --weg worker braucht jede Runde ein frisches DIR (setup), sonst findet der Worker fertige Arbeit vor.
 """
 from __future__ import annotations
 
@@ -371,7 +374,18 @@ def cmd_end(args) -> int:
 # run
 # ---------------------------------------------------------------------------
 
+def _positiv(text: str) -> int:
+    wert = int(text)
+    if wert < 1:
+        raise argparse.ArgumentTypeError("muss mindestens 1 sein")
+    return wert
+
+
 def cmd_run(args) -> int:
+    if args.weg == "run":
+        import bench_lauf   # lazy: nur dieser Weg braucht den Rest von Orchestra
+        return bench_lauf.cmd_run(args)
+    args.timeout = args.timeout or 3600
     dir_ = Path(args.dir)
     orchestra = os.environ.get("ORCHESTRA_BIN", "orchestra")
     kinds = ["a", "b", "c"]
@@ -761,6 +775,25 @@ def cmd_report(args) -> int:
 
 
 # ---------------------------------------------------------------------------
+# vergleich
+# ---------------------------------------------------------------------------
+
+def cmd_vergleich(args) -> int:
+    import bench_lauf   # lazy wie bei run
+    import bench_vergleich
+    try:
+        vergleich = bench_vergleich.vergleiche(bench_vergleich.lade(args.a), bench_vergleich.lade(args.b))
+    except bench_lauf.LaufFehler as exc:
+        print(f"FEHLER: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(vergleich, ensure_ascii=False, indent=2))
+    else:
+        print(bench_vergleich.tabelle(vergleich))
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -790,13 +823,20 @@ def main(argv=None) -> int:
     p.add_argument("task")
     p.set_defaults(func=cmd_end)
 
-    p = sub.add_parser("run", help="unbeaufsichtigter Worker-Lauf über alle Aufträge")
+    p = sub.add_parser("run", help="Aufgaben unbeaufsichtigt messen")
     p.add_argument("dir")
     p.add_argument("--round", required=True, dest="round", help="Label der Messrunde")
-    p.add_argument("--only", default=None, help="nur diese Arten, kommamgetrennt: a,b,c")
+    p.add_argument("--weg", choices=("run", "worker"), default="run",
+                   help="run: Aufgabenordner über `orchestra run` (Standard); worker: bisheriger Weg nach setup")
+    p.add_argument("--only", default=None, help="nur diese Aufgaben, kommagetrennt (--weg worker: a,b,c)")
     p.add_argument("--role", default=None, help="alle Rollen erzwingen")
-    p.add_argument("--timeout", type=int, default=3600)
-    p.add_argument("--max-restarts", type=int, default=2)
+    p.add_argument("--timeout", type=_positiv, default=None, metavar="S",
+                   help="Zeitlimit je Versuch (Standard: aus der Aufgabe; --weg worker: 3600)")
+    p.add_argument("--max-restarts", type=int, default=2, help="nur --weg worker")
+    p.add_argument("--wiederholungen", type=_positiv, default=3, metavar="N", help="nur --weg run (Standard 3)")
+    p.add_argument("--gruppe", choices=("offen", "zurueckgehalten", "alle"), default="alle", help="nur --weg run")
+    p.add_argument("--aufgaben", default=None, metavar="ORDNER",
+                   help="nur --weg run: zusätzliche private Aufgaben außerhalb des Repos")
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("check", help="objektive Prüfung eines Tasks (a/b/c am Präfix)")
@@ -809,6 +849,12 @@ def main(argv=None) -> int:
     p.add_argument("--claude-log", default=None, metavar="DATEI")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_report)
+
+    p = sub.add_parser("vergleich", help="zwei Benchmark-Runden vergleichen (tools/bench_vergleich.py)")
+    p.add_argument("a", help="Runden-Ordner (DIR/R) oder ergebnis.json von Runde A")
+    p.add_argument("b", help="Runden-Ordner (DIR/R) oder ergebnis.json von Runde B")
+    p.add_argument("--json", action="store_true", help="dieselben Werte als JSON")
+    p.set_defaults(func=cmd_vergleich)
 
     args = ap.parse_args(argv)
     return args.func(args)

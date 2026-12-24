@@ -1,0 +1,7 @@
+{
+  "name": "intervalle",
+  "rolle": "coder",
+  "pruefbefehl": "python3 -m unittest",
+  "zeitlimit_s": 3600,
+  "gruppe": "offen"
+}

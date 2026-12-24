@@ -396,7 +396,7 @@ def fake_orchestra(tmp_path):
 
 def test_run_startet_bei_failed_neu_und_merkt_sich_das_ergebnis(project, fake_orchestra):
     env = dict(fake_orchestra, FAKE_FAIL_TIMES="2")
-    r = cli("run", str(project), "--round", "r1", "--only", "a", env_extra=env)
+    r = cli("run", str(project), "--round", "r1", "--weg", "worker", "--only", "a", env_extra=env)
     assert r.returncode == 0, r.stdout + r.stderr
     calls = Path(fake_orchestra["FAKE_LOG"]).read_text().splitlines()
     workers = [c for c in calls if c.startswith("worker")]
@@ -412,7 +412,7 @@ def test_run_startet_bei_failed_neu_und_merkt_sich_das_ergebnis(project, fake_or
 
 def test_run_schoepft_neue_kopie_mit_gelöstem_task_platzhalter(project, fake_orchestra):
     env = dict(fake_orchestra, FAKE_FAIL_TIMES="0")
-    r = cli("run", str(project), "--round", "r1", "--only", "b,c", env_extra=env)
+    r = cli("run", str(project), "--round", "r1", "--weg", "worker", "--only", "b,c", env_extra=env)
     assert r.returncode == 0, r.stdout + r.stderr
     brief = (project / ".orchestra" / "briefs" / "b-research-r1.md").read_text(encoding="utf-8")
     assert ".orchestra/b-research-r1/result.md" in brief
@@ -427,7 +427,7 @@ def test_run_schoepft_neue_kopie_mit_gelöstem_task_platzhalter(project, fake_or
 
 def test_run_schreibt_bench_json_auch_bei_schoepfen_alle_fehlschlagen(project, fake_orchestra):
     env = dict(fake_orchestra, FAKE_FAIL_TIMES="99")
-    r = cli("run", str(project), "--round", "r1", "--only", "a",
+    r = cli("run", str(project), "--round", "r1", "--weg", "worker", "--only", "a",
             env_extra=dict(env, FAKE_FAIL_TIMES="99"))
     # mit --max-restarts 2: maximal 3 Versuche, dann FEHLER-Exit
     assert r.returncode == 1

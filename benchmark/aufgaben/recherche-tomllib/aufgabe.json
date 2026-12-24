@@ -1,0 +1,9 @@
+{
+  "name": "recherche-tomllib",
+  "rolle": "researcher",
+  "pruefbefehl": "test -r ergebnis/result.md",
+  "zeitlimit_s": 3600,
+  "gruppe": "offen",
+  "ausgabe": "ergebnis/result.md",
+  "braucht_netz": true
+}

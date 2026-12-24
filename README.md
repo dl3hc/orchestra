@@ -279,6 +279,38 @@ zeigt nur die Läufe eines Tasks: Name exakt (kein Teiltreffer), kombinierbar mi
 gleichnamige Tasks aus mehreren Projekten erscheinen gemeinsam. Mit `--task` sind die Master-Token je Auftrag nicht
 messbar — die Token der Session lassen sich keinem einzelnen Task zuordnen.
 
+### Benchmark: Änderungen messen
+Ob eine Änderung an Orchestra, Modell oder Einstellungen etwas bringt, zeigt ein fester Satz von Aufgaben:
+
+```bash
+python3 tools/bench_suite.py run ~/bench --round vorher       # jede Aufgabe 3-mal, über orchestra run
+python3 tools/bench_suite.py run ~/bench --round nachher      # nach der Änderung
+python3 tools/bench_suite.py vergleich ~/bench/vorher ~/bench/nachher   # oder mit --json
+```
+
+- **Auswahl:** `--wiederholungen N`, `--only name,name`, `--gruppe offen|zurueckgehalten|alle`, `--timeout S`. Zurückgehaltene
+  Aufgaben sind zum Bestätigen da: Stimme nichts auf sie ab.
+- **Unterbrechen:** Strg-C beendet auch den laufenden Worker. Derselbe Aufruf setzt die Runde fort. Mit anderem
+  Orchestra-Stand oder anderen Einstellungen braucht es eine neue `--round`.
+- **Gleichzeitige Arbeit:** Während einer Wiederholung hält der Benchmark alle Worker-Plätze. Normale Worker warten so lange und
+  kommen zwischen zwei Wiederholungen dran. Der Benchmark schreibt in ein eigenes Laufprotokoll, `orchestra stats` bleibt unverfälscht.
+- **Ergebnisordner:** muss außerhalb jedes Git-Repos liegen, sonst sähe der Worker fremde Dateien.
+- **Nicht Messbares** steht als `null` da, nie als 0.
+- **Bisheriger Weg:** `--weg worker` (nach `setup`) startet wie früher `orchestra worker` ohne Abnahme und Nachbessern.
+
+Aufgaben liegen in `benchmark/aufgaben/<name>/`, private in einem eigenen Ordner, den `--aufgaben ORDNER` zusätzlich lädt:
+
+| Datei | Inhalt |
+|---|---|
+| `auftrag.md` | Text für den Worker |
+| `ausgangsstand/` | Dateien, mit denen jede Wiederholung frisch beginnt |
+| `aufgabe.json` | `name`, `rolle`, `pruefbefehl` (sichtbar, als `--check`; oder `null`), `zeitlimit_s`, `gruppe`; optional `ausgabe` (`--output`), `erwarteter_status` (`DONE`/`BLOCKED`), `braucht_netz` |
+| `pruefung/pruefe.py` | verdeckte Endprüfung, bekommt den Worker-Ordner als Argument: Exit 0 bestanden, 1 nicht bestanden, sonst Prüfung defekt |
+| `loesung/` | Musterlösung, nur für die Tests der Aufgabe |
+
+Endprüfung und Lösung kopiert der Benchmark nie in den Worker-Ordner. Er ist aber keine Sandbox: Ein Worker, der gezielt die
+Festplatte durchsucht, könnte sie finden.
+
 ## Grenzen / offen
 - **Praktisch geprüft** (Linux-Notebook, Ollama): OpenCode 2.6.4 mit qwen4_128k, Worker in eigenen Herdr-Panes
   (v0.9.5), `orchestra worker/wait`, Memory (nur lesen), Handoff-Datei und Websuche über SearXNG (`mcp-searxng`).

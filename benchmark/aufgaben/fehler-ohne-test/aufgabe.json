@@ -1,0 +1,7 @@
+{
+  "name": "fehler-ohne-test",
+  "rolle": "coder",
+  "pruefbefehl": "python3 -m unittest discover",
+  "zeitlimit_s": 3600,
+  "gruppe": "offen"
+}

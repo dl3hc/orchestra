@@ -1,0 +1,8 @@
+{
+  "name": "berichte-auswerten",
+  "rolle": "worker",
+  "pruefbefehl": "test -r ergebnis/result.json",
+  "zeitlimit_s": 3600,
+  "gruppe": "offen",
+  "ausgabe": "ergebnis/result.json"
+}
