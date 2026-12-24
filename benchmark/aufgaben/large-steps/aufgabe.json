@@ -1,8 +1,0 @@
-{
-  "name": "large-steps",
-  "rolle": "worker",
-  "pruefbefehl": "test -r results/result.json",
-  "zeitlimit_s": 3600,
-  "gruppe": "offen",
-  "ausgabe": "results/result.json"
-}
