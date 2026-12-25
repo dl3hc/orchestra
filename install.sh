@@ -123,16 +123,52 @@ say "Integrations"
 herdr integration install claude   || warn "herdr integration install claude failed"
 herdr integration install opencode || warn "herdr integration install opencode failed"
 mkdir -p "$HOME/.claude/skills/herdr" && herdr --skill > "$HOME/.claude/skills/herdr/SKILL.md" || true
-if [ "$MEMORY" = none ]; then echo "  without memory"
+if [ "$MEMORY" = none ]; then
+  # Remove the user-scope entry only if one named exactly neo4j-memory exists (the list
+  # line starts with the name; similarly named servers such as my-neo4j-memory stay).
+  # No grep -q: it stops reading early, and with pipefail the broken pipe would look like "no entry".
+  if claude mcp list 2>/dev/null | grep -E '^[[:space:]]*neo4j-memory:' >/dev/null; then
+    if claude mcp remove --scope user neo4j-memory; then
+      echo "  removed MCP entry: neo4j-memory"
+    else
+      warn "could not remove MCP entry neo4j-memory — remove it manually: claude mcp remove --scope user neo4j-memory"
+    fi
+  else
+    echo "  no MCP entry neo4j-memory to remove"
+  fi
 elif ! claude mcp list 2>/dev/null | grep -qF "$MEMORY"; then
   claude mcp add --scope user --transport http neo4j-memory "$MEMORY" || warn "Memory MCP not registered for Claude"
 fi
 
 say "Memory rules and hooks for Claude (apply to all projects)"
 # Copy instead of symlink: Claude Code loads symlinks to targets outside the project only after approval
-if [ "$MEMORY" = none ]; then echo "  off (--memory none)"
-else mkdir -p "$HOME/.claude/rules/memory" && cp "$REPO"/config/claude/rules/memory/*.md "$HOME/.claude/rules/memory/" \
-  && echo "  $HOME/.claude/rules/memory/"; fi
+if [ "$MEMORY" = none ]; then
+  # Remove only the rules this repo ships (config/claude/rules/memory/*.md); user files
+  # stay. A shipped file the user changed is backed up as *.bak-<date> instead of deleted.
+  removed_rules=0
+  for src in "$REPO"/config/claude/rules/memory/*.md; do
+    [ -e "$src" ] || continue
+    name="$(basename "$src")"
+    dst="$HOME/.claude/rules/memory/$name"
+    if [ -f "$dst" ]; then
+      if cmp -s "$src" "$dst"; then
+        if rm "$dst"; then echo "  removed rule: $name"; removed_rules=1
+        else warn "could not remove $dst"; fi
+      elif mv "$dst" "$dst.bak-$TS"; then
+        echo "  changed rule backed up: $dst.bak-$TS"; removed_rules=1
+      else
+        warn "could not back up $dst"
+      fi
+    fi
+  done
+  if [ "$removed_rules" = 1 ] && rmdir "$HOME/.claude/rules/memory" 2>/dev/null; then
+    echo "  removed empty rules directory"
+  fi
+  [ "$removed_rules" = 1 ] || echo "  no memory rules to remove"
+else
+  mkdir -p "$HOME/.claude/rules/memory" && cp "$REPO"/config/claude/rules/memory/*.md "$HOME/.claude/rules/memory/" \
+    && echo "  $HOME/.claude/rules/memory/"
+fi
 python3 "$REPO/tools/merge_claude_hooks.py" "$REPO/config/claude/memory-hooks.json" \
   "$HOME/.claude/settings.json" "$MEMORY" || warn "Memory hooks not registered"
 
