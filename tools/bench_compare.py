@@ -1,13 +1,13 @@
-"""Vergleich zweier Benchmark-Runden (bench_suite.py vergleich A B).
+"""Comparison of two benchmark rounds (bench_suite.py compare A B).
 
-A und B sind Rundenordner (DIR/<runde>) oder deren round.json aus tools/bench_run.py.
+A and B are round folders (DIR/<round>) or their round.json from tools/bench_run.py.
 
-Je Aufgabe zählen nur messbare Wiederholungen; Streuung ist die Standardabweichung über die
-Wiederholungen (unter zwei Messwerten null). In Gruppen und gesamt zählt jede Aufgabe gleich viel, und
-je Kennzahl nur Aufgaben, die in A und B messbar und unverändert sind: Sonst sähe eine Runde besser aus,
-nur weil ihr eine schwere Aufgabe fehlt. Nicht Messbares ist None (JSON und Tabelle: null), nie 0.
+Per case only measurable repetitions count; spread is the standard deviation over the
+repetitions (null below two measurements). In groups and in total every case counts equally, and
+per metric only cases that are measurable and unchanged in A and B: otherwise a round would look better
+just because a hard case is missing from it. Not measurable is None (JSON and table: null), never 0.
 
-Nur Python-Standardbibliothek.
+Python standard library only.
 """
 from __future__ import annotations
 
@@ -17,15 +17,15 @@ from pathlib import Path
 
 import bench_run
 
-# Name: (Beschriftung, Feld der Wiederholung, Art)
+# Name: (label, repetition field, kind)
 METRICS = {
-    "acceptance_first_try": ("Abnahme beim ersten Versuch", "accepted_first_try", "quote"),
-    "acceptance_at_end": ("Abnahme am Ende", "accepted_at_end", "quote"),
-    "worker_time_s": ("Worker-Zeit (s)", "worker_time_s", "mittel"),
-    "worker_time_spread_s": ("  Streuung (s)", "worker_time_s", "spread"),
-    "lost_time_s": ("verlorene Zeit (s)", "lost_time_s", "mittel"),
-    "compactions": ("Komprimierungen", "compactions", "mittel"),
-    "compactions_spread": ("  Streuung", "compactions", "spread"),
+    "acceptance_first_try": ("Acceptance at first attempt", "accepted_first_try", "rate"),
+    "acceptance_at_end": ("Acceptance at end", "accepted_at_end", "rate"),
+    "worker_time_s": ("Worker time (s)", "worker_time_s", "mean"),
+    "worker_time_spread_s": ("  Spread (s)", "worker_time_s", "spread"),
+    "lost_time_s": ("Lost time (s)", "lost_time_s", "mean"),
+    "compactions": ("Compactions", "compactions", "mean"),
+    "compactions_spread": ("  Spread", "compactions", "spread"),
 }
 MIN_REPETITIONS = 3
 
@@ -36,17 +36,17 @@ def load_config(path: str) -> dict:
     field_names = {"case", "case_state", "group", *(field_name for _, field_name, _ in METRICS.values())}
     for w in data["repetitions"]:
         if not isinstance(w, dict) or not field_names <= w.keys():
-            raise bench_run.RunError(f"{path}: unvollständige Wiederholung")
+            raise bench_run.RunError(f"{path}: incomplete repetition")
     return data
 
 
-def side(repetitions: list[dict], field_name: str, art: str) -> dict:
-    """Kennzahl einer Aufgabe in einer Runde: wert, messbar (Nenner), von (alle), bei Quoten anzahl."""
+def side(repetitions: list[dict], field_name: str, kind: str) -> dict:
+    """Metric of one case in one round: value, measurable (denominator), of (all), count for rates."""
     values = [w[field_name] for w in repetitions if w[field_name] is not None]
     result = {"value": None, "measurable": len(values), "of": len(repetitions)}
-    if art == "quote":
+    if kind == "rate":
         result["count"] = sum(values) if values else None
-    if art == "spread":
+    if kind == "spread":
         result["value"] = statistics.stdev(values) if len(values) > 1 else None
     elif values:
         result["value"] = statistics.fmean(values)
@@ -60,22 +60,22 @@ def difference(a, b):
 def _case(name: str, a: list[dict], b: list[dict]) -> dict:
     states = {w["case_state"] for w in a + b}
     values = {}
-    for metric, (_, field_name, art) in METRICS.items():
-        sa, sb = side(a, field_name, art), side(b, field_name, art)
+    for metric, (_, field_name, kind) in METRICS.items():
+        sa, sb = side(a, field_name, kind), side(b, field_name, kind)
         values[metric] = {"a": sa, "b": sb, "difference": difference(sa["value"], sb["value"])}
     hints = []
     if not a or not b:
-        hints.append(f"fehlt in {'A' if not a else 'B'}")
+        hints.append(f"missing in {'A' if not a else 'B'}")
     elif len(states) > 1:
-        hints.append("Aufgabe wurde zwischen den Runden geändert, nicht vergleichbar")
+        hints.append("case changed between the rounds, not comparable")
     else:
         if min(len(a), len(b)) < MIN_REPETITIONS:
-            hints.append(f"weniger als {MIN_REPETITIONS} Wiederholungen")
+            hints.append(f"fewer than {MIN_REPETITIONS} repetitions")
         spreads = [s["value"] for s in (values["worker_time_spread_s"][k] for k in "ab") if s["value"] is not None]
         diff = values["worker_time_s"]["difference"]
         if diff is not None and spreads and abs(diff) < max(spreads):
-            hints.append("Unterschied der Worker-Zeit ist kleiner als die Streuung")
-    return {"name": name, "group": (a or b)[0]["group"], "vergleichbar": bool(a and b) and len(states) == 1,
+            hints.append("difference in worker time is smaller than the spread")
+    return {"name": name, "group": (a or b)[0]["group"], "comparable": bool(a and b) and len(states) == 1,
             "values": values, "hints": hints}
 
 
@@ -83,7 +83,7 @@ def _combine(cases: list[dict]) -> dict:
     result = {}
     for metric in METRICS:
         pairs = {x["name"]: (x["values"][metric]["a"]["value"], x["values"][metric]["b"]["value"])
-                 for x in cases if x["vergleichbar"]}
+                 for x in cases if x["comparable"]}
         counted = {n: p for n, p in pairs.items() if None not in p}
         a, b = (statistics.fmean(p[i] for p in counted.values()) if counted else None for i in (0, 1))
         result[metric] = {"a": a, "b": b, "difference": difference(a, b), "cases": sorted(counted),
@@ -98,7 +98,7 @@ def compare(a: dict, b: dict) -> dict:
     cases = [_case(n, repetitions_of(a, n), repetitions_of(b, n)) for n in name_list]
     ua, ub = a["environment"], b["environment"]
     return {"a": {"round": a.get("round"), "environment": ua}, "b": {"round": b.get("round"), "environment": ub},
-            "umfeld_unterschiede": {k: [ua.get(k), ub.get(k)] for k in sorted(ua.keys() | ub.keys())
+            "environment_differences": {k: [ua.get(k), ub.get(k)] for k in sorted(ua.keys() | ub.keys())
                                     if ua.get(k) != ub.get(k)},
             "cases": cases,
             "groups": {g: _combine([x for x in cases if x["group"] == g]) for g in ("open", "held-out")},
@@ -106,26 +106,26 @@ def compare(a: dict, b: dict) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Ausgabe
+# Output
 # ---------------------------------------------------------------------------
-def _number(value, art, sign=False) -> str:
+def _number(value, kind, sign=False) -> str:
     if value is None:
         return "null"
     plus = "+" if sign else ""
-    return f"{value * 100:{plus}.0f} %" if art == "quote" else f"{value:{plus}.1f}"
+    return f"{value * 100:{plus}.0f} %" if kind == "rate" else f"{value:{plus}.1f}"
 
 
-def _cell(s: dict, art: str) -> str:
-    text = _number(s["value"], art)
-    if art == "quote" and s["measurable"]:
+def _cell(s: dict, kind: str) -> str:
+    text = _number(s["value"], kind)
+    if kind == "rate" and s["measurable"]:
         text = f"{s['count']}/{s['measurable']} ({text})"
-    return text + (f" [{s['measurable']} von {s['of']} messbar]" if s["measurable"] < s["of"] else "")
+    return text + (f" [{s['measurable']} of {s['of']} measurable]" if s["measurable"] < s["of"] else "")
 
 
 def table_text(v: dict) -> str:
-    lines = [f"A: Runde {v['a']['round']}    B: Runde {v['b']['round']}"]
-    lines += [f"Umfeld verschieden, {k}: A {json.dumps(a, ensure_ascii=False)} | B {json.dumps(b, ensure_ascii=False)}"
-               for k, (a, b) in v["umfeld_unterschiede"].items()]
+    lines = [f"A: round {v['a']['round']}    B: round {v['b']['round']}"]
+    lines += [f"Environment differs, {k}: A {json.dumps(a, ensure_ascii=False)} | B {json.dumps(b, ensure_ascii=False)}"
+               for k, (a, b) in v["environment_differences"].items()]
 
     def block(heading, cells):
         lines.extend(["", heading, f"  {'':<28} {'A':>24} {'B':>24} {'B - A':>10}"])
@@ -135,11 +135,11 @@ def table_text(v: dict) -> str:
         block(f"{x['name']} ({x['group']})",
               [(k, _cell(w["a"], METRICS[k][2]), _cell(w["b"], METRICS[k][2]),
                 _number(w["difference"], METRICS[k][2], True), "") for k, w in x["values"].items()])
-        lines += [f"  Hinweis: {h}" for h in x["hints"]]
-    for heading, values in (*((f"Gruppe {g}", w) for g, w in v["groups"].items()), ("Gesamt", v["total"])):
+        lines += [f"  note: {h}" for h in x["hints"]]
+    for heading, values in (*((f"Group {g}", w) for g, w in v["groups"].items()), ("Total", v["total"])):
         if not any(w["cases"] or w["skipped"] for w in values.values()):
             continue
-        block(f"{heading} (Mittel der Aufgaben, Streuung = mittlere Streuung je Aufgabe)",
+        block(f"{heading} (mean of the cases, spread = mean spread per case)",
               [(k, *(_number(w[s], METRICS[k][2]) for s in "ab"), _number(w["difference"], METRICS[k][2], True),
-                f"  ohne {', '.join(w['skipped'])}" if w["skipped"] else "") for k, w in values.items()])
+                f"  without {', '.join(w['skipped'])}" if w["skipped"] else "") for k, w in values.items()])
     return "\n".join(lines)

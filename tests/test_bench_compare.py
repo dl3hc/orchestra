@@ -1,4 +1,4 @@
-"""Tests für `bench_suite.py vergleich` (tools/bench_compare.py); Erwartungswerte von Hand gerechnet."""
+"""Tests for `bench_suite.py compare` (tools/bench_compare.py); expected values computed by hand."""
 import json
 import subprocess
 import sys
@@ -31,8 +31,8 @@ def test_quotas_mean_spread_and_difference():
     assert x["acceptance_first_try"]["a"] == {"value": pytest.approx(2 / 3), "measurable": 3, "of": 3, "count": 2}
     assert x["acceptance_at_end"]["difference"] == pytest.approx(-1 / 3)
     assert (x["worker_time_s"]["a"]["value"], x["worker_time_s"]["difference"]) == (20.0, 20.0)
-    assert x["worker_time_spread_s"]["a"]["value"] == 10.0      # Abweichungen -10, 0, 10; Wurzel(200 / 2)
-    assert x["worker_time_spread_s"]["b"]["value"] == 0.0       # gemessen null Streuung, nicht "null"
+    assert x["worker_time_spread_s"]["a"]["value"] == 10.0      # deviations -10, 0, 10; sqrt(200 / 2)
+    assert x["worker_time_spread_s"]["b"]["value"] == 0.0       # measured zero spread, not "null"
     assert x["lost_time_s"]["a"]["value"] == 2.0
     assert x["compactions_spread"]["a"]["value"] == 1.0
 
@@ -43,17 +43,17 @@ def test_non_measurable_is_null_and_not_counted_in_denominator():
     assert x["worker_time_s"]["a"] == {"value": 8.0, "measurable": 1, "of": 2}
     assert x["acceptance_at_end"]["a"]["measurable"] == 1
     assert x["compactions"]["a"]["value"] is None and x["compactions"]["difference"] is None
-    assert x["worker_time_spread_s"]["a"]["value"] is None      # nur ein Messwert
+    assert x["worker_time_spread_s"]["a"]["value"] is None      # only one measurement
 
 
 def test_total_counts_every_case_equally_and_only_shared():
-    a = round_(w("x", 10.0), w("x", 10.0), w("x", 10.0), w("y", 30.0), w("nur-a", 900.0))
+    a = round_(w("x", 10.0), w("x", 10.0), w("x", 10.0), w("y", 30.0), w("only-a", 900.0))
     b = round_(w("x", 20.0), w("y", 50.0))
     v = bv.compare(a, b)
     worker_time = v["total"]["worker_time_s"]
     assert (worker_time["a"], worker_time["b"], worker_time["difference"]) == (20.0, 35.0, 15.0)
-    assert worker_time["cases"] == ["x", "y"] and worker_time["skipped"] == ["nur-a"]
-    assert "ohne nur-a" in bv.table_text(v) and "fehlt in B" in bv.table_text(v)
+    assert worker_time["cases"] == ["x", "y"] and worker_time["skipped"] == ["only-a"]
+    assert "without only-a" in bv.table_text(v) and "missing in B" in bv.table_text(v)
 
 
 def test_only_one_sided_measurable_metric_excluded_from_total():
@@ -66,7 +66,7 @@ def test_only_one_sided_measurable_metric_excluded_from_total():
 def test_modified_case_not_comparable():
     v = bv.compare(round_(w("x")), round_(w("x", state_id="s2")))
     assert v["total"]["worker_time_s"]["a"] is None
-    assert "nicht vergleichbar" in bv.table_text(v)
+    assert "not comparable" in bv.table_text(v)
 
 
 def test_groups_separated():
@@ -80,9 +80,9 @@ def test_notes_on_spread_repetitions_and_environment():
     a = round_(w("x", 10.0), w("x", 20.0), w("x", 30.0))
     b = round_(w("x", 15.0), w("x", 25.0), w("x", 35.0), context=32768)
     text = bv.table_text(bv.compare(a, b))
-    assert "kleiner als die Streuung" in text and "weniger als" not in text
+    assert "smaller than the spread" in text and "fewer than" not in text
     assert "context: A 65536 | B 32768" in text
-    assert "weniger als 3 Wiederholungen" in bv.table_text(bv.compare(round_(w("x")), round_(w("x"))))
+    assert "fewer than 3 repetitions" in bv.table_text(bv.compare(round_(w("x")), round_(w("x"))))
 
 
 def cli(*args):
@@ -98,9 +98,10 @@ def test_command_with_folder_and_file(tmp_path):
     assert json.loads(r.stdout)["total"]["compactions"]["a"] is None
 
 
-@pytest.mark.parametrize("content", ["{kaputt", "[]", '{"format": 99}',
-                                    '{"format": 1, "umfeld": {}, "wiederholungen": [{}]}'])
+@pytest.mark.parametrize("content", ["{broken", "[]", '{"format": 99}',
+                                    '{"format": 1, "environment": {}, "repetitions": [{}]}'])
 def test_foreign_input_is_an_error(tmp_path, content):
     (tmp_path / "round.json").write_text(content, encoding="utf-8")
     r = cli(tmp_path, tmp_path)
     assert r.returncode == 1 and r.stderr.startswith("ERROR") and "Traceback" not in r.stderr
+    assert ("incomplete repetition" in r.stderr) == ("repetitions" in content)

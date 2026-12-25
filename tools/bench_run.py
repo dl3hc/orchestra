@@ -1,17 +1,17 @@
-"""Benchmark-Lauf über `orchestra run` (bench_suite.py run).
+"""Benchmark run via `orchestra run` (bench_suite.py run).
 
-Jede Wiederholung bekommt einen frischen Worker-Ordner aus `start_state/`, läuft mit eigenem
-ORCHESTRA_STATE_DIR und wird danach von einer Endprüfung außerhalb des Worker-Ordners bewertet.
-Aufgabenformat, Lader und Endprüfung: tools/bench_cases.py.
+Each repetition gets a fresh worker folder from `start_state/`, runs with its own
+ORCHESTRA_STATE_DIR and is afterwards rated by a final_check outside the worker folder.
+Case format, loader and final_check: tools/bench_cases.py.
 
-Ablage in DIR/<runde>/: round.json, state/ (Laufprotokoll), arbeit/<aufgabe>-<nummer>/.
+Layout in DIR/<round>/: round.json, state/ (run_log), work/<case>-<number>/.
 
-GPU-Schutz: Der eigene state hat eigene Worker-Plätze. Deshalb hält der Benchmark während jeder
-Wiederholung alle Plätze des echten state; normale Worker warten so lange und kommen zwischen zwei
-Wiederholungen an die Reihe. HERDR_ENV=0 ist Pflicht: Ein Herdr-Pane erbt die Umgebung nicht, der
-Worker nähme den echten state und wartete dort auf den vom Benchmark gehaltenen Platz.
+GPU protection: This state has its own worker slots. So during every repetition the benchmark
+holds all slots of the real state; normal workers wait and get their turn between two
+repetitions. HERDR_ENV=0 is required: A Herdr pane does not inherit the environment; the
+worker would use the real state and wait there for the slot held by the benchmark.
 
-Nicht Messbares ist None (JSON: null), nie 0. Nur Python-Standardbibliothek.
+Anything not measured is None (JSON: null), never 0. Python standard library only.
 """
 from __future__ import annotations
 
@@ -40,15 +40,15 @@ ROUND_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$")
 
 
 class RunError(Exception):
-    """Der Benchmark selbst ist gescheitert (nicht die Aufgabe)."""
+    """The benchmark itself failed (not the case)."""
 
 
 class Cancelled(BaseException):
-    """Signal an den Benchmark; BaseException, damit kein `except Exception` es schluckt."""
+    """Signal to the benchmark; BaseException so no `except Exception` swallows it."""
 
 
 # ---------------------------------------------------------------------------
-# Umfeld
+# Environment
 # ---------------------------------------------------------------------------
 def _git(folder, *args):
     r = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True)
@@ -56,23 +56,23 @@ def _git(folder, *args):
 
 
 def check_target_folder(dir_: Path) -> None:
-    """Im Git-Arbeitsbaum sähe der Worker fremde Dateien, im Orchestra-Repo die Lösungen."""
+    """In a Git work tree the worker would see foreign files; in the Orchestra repo, the solutions."""
     present = dir_
     while not present.exists():
         present = present.parent
     if (_git(present, "rev-parse", "--is-inside-work-tree") == "true"
             or dir_.is_relative_to(Path(__file__).resolve().parents[1])):
-        raise RunError(f"{dir_} liegt in einem Git-Arbeitsbaum; Ergebnisordner außerhalb wählen")
+        raise RunError(f"{dir_} lies in a Git work tree; choose a result folder outside")
 
 
 def orchestra_state(orchestra: str) -> str | None:
-    """Commit des tatsächlich gemessenen Orchestra, mit Zusatz bei uncommitteten Änderungen."""
+    """Commit of the Orchestra actually measured, with a suffix for uncommitted changes."""
     path = shutil.which(orchestra)
     if not path:
-        raise RunError(f"orchestra nicht gefunden: {orchestra}")
+        raise RunError(f"orchestra not found: {orchestra}")
     repo = Path(path).resolve().parent
     commit = _git(repo, "rev-parse", "HEAD")
-    return commit + "-geaendert" if commit and _git(repo, "status", "--porcelain") else commit
+    return commit + "-modified" if commit and _git(repo, "status", "--porcelain") else commit
 
 
 def read_opencode_config(path: str | None) -> str | None:
@@ -100,7 +100,7 @@ def measurement_env(orchestra: str, role: str | None, opencode_config: str | Non
 
 
 def case_state(case: dict) -> str:
-    """Prüfsumme des Aufgabenordners: Geänderte Aufgaben sind nicht mehr vergleichbar."""
+    """Checksum of the case folder: changed cases are no longer comparable."""
     h = hashlib.sha256()
     for path in sorted(p for p in case["folder"].rglob("*") if p.is_file() and "__pycache__" not in p.parts):
         h.update(str(path.relative_to(case["folder"])).encode() + b"\0" + path.read_bytes() + b"\0")
@@ -109,14 +109,14 @@ def case_state(case: dict) -> str:
 
 @contextlib.contextmanager
 def real_slots(state_dir: str):
-    """Alle Worker-Plätze des echten state halten; wartet, solange normale Arbeit läuft."""
+    """Hold all worker slots of the real state; waits while normal work is running."""
     folder = Path(state_dir) / "slots"
     folder.mkdir(parents=True, exist_ok=True)
     numbers = [int(p.name[5:]) for p in folder.glob("slot-*") if p.name[5:].isdigit()]
     count = max([orch_config.validate(orch_config.load_config(None), "workers.max_parallel"), *numbers])
     handles, reported = [], False
     try:
-        for i in range(1, count + 1):   # feste Reihenfolge: zwei Benchmarks sperren sich nicht gegenseitig
+        for i in range(1, count + 1):   # fixed order: two benchmarks do not lock each other out
             fd = os.open(folder / f"slot-{i}", os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o666)
             handles.append(fd)
             while True:
@@ -125,7 +125,7 @@ def real_slots(state_dir: str):
                     break
                 except BlockingIOError:
                     if not reported:
-                        print("bench: wartet, bis die laufenden Worker fertig sind", file=sys.stderr, flush=True)
+                        print("bench: waiting for the running workers to finish", file=sys.stderr, flush=True)
                         reported = True
                     time.sleep(0.5)
         yield
@@ -135,7 +135,7 @@ def real_slots(state_dir: str):
 
 
 # ---------------------------------------------------------------------------
-# Eine Wiederholung
+# A repetition
 # ---------------------------------------------------------------------------
 def create_work_folder(case: dict, target: Path, opencode_config: str | None) -> None:
     target.mkdir(parents=True)
@@ -144,11 +144,11 @@ def create_work_folder(case: dict, target: Path, opencode_config: str | None) ->
         shutil.copytree(source_dir, target, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
     for cmd in (["init", "-q"], ["add", "-A"],
                 ["-c", "user.name=bench-suite", "-c", "user.email=bench@localhost",
-                 "commit", "-q", "--allow-empty", "-m", "Ausgangsstand"]):
+                 "commit", "-q", "--allow-empty", "-m", "start_state"]):
         r = subprocess.run(["git", "-C", str(target), *cmd], capture_output=True, text=True)
         if r.returncode != 0:
             raise RunError(f"git {cmd[0]} in {target}: {r.stderr.strip()}")
-    # Nicht in .gitignore: die gehört zum Projekt des Workers.
+    # Not in .gitignore: that belongs to the worker's project.
     with open(target / ".git" / "info" / "exclude", "a", encoding="utf-8") as fh:
         fh.write(".orchestra/\n")
         if opencode_config:
@@ -165,35 +165,35 @@ def worker_alive(task: str, folder: Path) -> bool:
 
 
 def stop_worker(orchestra: str, task: str, folder: Path, env: dict) -> None:
-    """Aufsicht und Worker beenden. Bleibt einer übrig, darf der Benchmark nicht weitermessen."""
+    """Stop supervisor and worker. If one remains, the benchmark must not keep measuring."""
     if not (folder / ".orchestra" / task).is_dir():
         return
     subprocess.run([orchestra, "cancel", task], cwd=folder, env=env, capture_output=True, start_new_session=True)
     if worker_alive(task, folder):
-        raise RunError(f"Worker {task} lässt sich nicht beenden")
+        raise RunError(f"worker {task} cannot be stopped")
 
 
 def attempts_of(state: Path, task: str, since_ms: int) -> list[dict]:
     events, damaged = run_log.read_events(str(state))
     if damaged:
-        raise RunError(f"{run_log.log_path(str(state))}: {damaged} beschädigte Zeile(n), Messwerte unvollständig")
+        raise RunError(f"{run_log.log_path(str(state))}: {damaged} damaged line(s), measurements incomplete")
     return [v for v in run_log.merge(events)
             if v.get("task") == task and (v.get("start_ms") or 0) >= since_ms]
 
 
 def total_of(values: list) -> float | int | None:
-    """Fehlt ein Wert, ist die Summe nicht messbar; ohne Werte ist sie 0 (nichts angefallen)."""
+    """If a value is missing the sum is not measurable; with no values it is 0 (nothing incurred)."""
     return None if any(not isinstance(w, (int, float)) for w in values) else sum(values)
 
 
 def compactions_of(attempt: dict):
-    """run_worker meldet 0 auch dann, wenn die OpenCode-Datenbank nicht lesbar war; dann fehlt max_kontext."""
+    """run_worker reports 0 even when the OpenCode database was unreadable; then max_context is missing."""
     return attempt.get("compactions") if attempt.get("max_context") is not None else None
 
 
 def rate(case: dict, status: str, attempts: list[dict], statuses: dict,
             final_check: bool | None, explanation: str) -> dict:
-    """Messwerte einer Wiederholung. stati: Versuchs-Status von vor dem Aufräumen."""
+    """Measurements of one repetition. statuses: attempt statuses from before the cleanup."""
     expected = case["expected_status"]
 
     def lost(v):
@@ -204,7 +204,7 @@ def rate(case: dict, status: str, attempts: list[dict], statuses: dict,
     if status != expected or final_check is False:
         at_end = False
     else:
-        at_end = final_check   # None: Prüfung defekt, nicht messbar
+        at_end = final_check   # None: check broken, not measurable
     return {"status": status, "final_check": final_check, "explanation": explanation,
             "accepted_at_end": at_end,
             "accepted_first_try": at_end if len(attempts) == 1 else (None if at_end is None else False),
@@ -220,7 +220,7 @@ def repetition(case: dict, number: int, round_: Path, orchestra: str,
     folder, state = round_ / "arbeit" / task, round_ / "state"
     env = dict(os.environ, ORCHESTRA_STATE_DIR=str(state), HERDR_ENV="0", PWD=str(folder))
     env.pop("OLDPWD", None)
-    if folder.exists():   # Rest eines abgebrochenen Benchmarks
+    if folder.exists():   # Leftover from an aborted benchmark
         stop_worker(orchestra, task, folder, env)
         shutil.rmtree(folder)
     create_work_folder(case, folder, opencode_config)
@@ -232,8 +232,8 @@ def repetition(case: dict, number: int, round_: Path, orchestra: str,
     if case["output"]:
         cmd += ["--output", case["output"]]
     begin_ms, start = int(time.time() * 1000), time.monotonic()
-    # Eigene Sitzung: Strg-C trifft nur den Benchmark, der dann geordnet abbricht. Kein subprocess.run: das
-    # würde bei einem Signal zuerst die Aufsicht töten und Worker oder Abnahme verwaist zurücklassen.
+    # Own session: Ctrl-C hits only the benchmark, which then shuts down in an orderly way. No subprocess.run: that
+    # would kill the supervisor first on a signal and leave the worker or acceptance orphaned.
     proc = subprocess.Popen(cmd, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                             stderr=subprocess.PIPE, text=True, start_new_session=True)
     try:
@@ -241,16 +241,16 @@ def repetition(case: dict, number: int, round_: Path, orchestra: str,
         duration = time.monotonic() - start
         statuses = {v["id"]: v.get("status") for v in attempts_of(state, task, begin_ms)}
     finally:
-        stop_worker(orchestra, task, folder, env)   # nach TIMEOUT läuft der Worker sonst weiter
-        if proc.poll() is None:                # Signal, bevor der Lauf sich eingetragen hat
+        stop_worker(orchestra, task, folder, env)   # after TIMEOUT the worker would otherwise keep running
+        if proc.poll() is None:                # signal before the run has been recorded
             proc.kill()
             proc.wait()
             stop_worker(orchestra, task, folder, env)
-    attempts = attempts_of(state, task, begin_ms)   # erst jetzt steht auch die Dauer eines TIMEOUT fest
+    attempts = attempts_of(state, task, begin_ms)   # only now is the duration of a TIMEOUT final too
     run_call = run_report.read_run_json(run_report.run_json_path(str(folder), task)) or {}
     if not attempts or run_call.get("status") not in run_report.STATUS_EXIT:
-        reason = (messages.strip().splitlines() or ["keine Meldung"])[-1]
-        raise RunError(f"{task}: Worker nicht gestartet oder Lauf unvollständig (Exit {proc.returncode}): {reason}")
+        reason = (messages.strip().splitlines() or ["no message"])[-1]
+        raise RunError(f"{task}: worker not started or run incomplete (exit {proc.returncode}): {reason}")
     checked, explanation = bench_cases.final_check(case, folder)
     return {"case": case["name"], "case_state": case_state(case), "group": case["group"],
             "role": role, "number": number,
@@ -259,7 +259,7 @@ def repetition(case: dict, number: int, round_: Path, orchestra: str,
 
 
 # ---------------------------------------------------------------------------
-# Runde
+# Round
 # ---------------------------------------------------------------------------
 def save(path: Path, data: dict) -> None:
     tmp = path.with_suffix(".tmp")
@@ -268,14 +268,14 @@ def save(path: Path, data: dict) -> None:
 
 
 def load_result(path: Path) -> dict:
-    """round.json lesen; LaufFehler bei fremdem oder kaputtem Inhalt."""
+    """Read round.json; raise RunError on foreign or broken content."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise RunError(f"{path} nicht lesbar: {exc}") from exc
+        raise RunError(f"{path} not readable: {exc}") from exc
     if (not isinstance(data, dict) or data.get("format") != FORMAT
             or not isinstance(data.get("repetitions"), list) or not isinstance(data.get("environment"), dict)):
-        raise RunError(f"{path} ist kein Benchmark-Ergebnis im Format {FORMAT}")
+        raise RunError(f"{path} is not a benchmark result in format {FORMAT}")
     return data
 
 
@@ -285,17 +285,17 @@ def select_cases(extra_dir: str | None, group: str, only: str | None) -> list[di
         name_list = {n.strip() for n in only.split(",") if n.strip()}
         unknown = name_list - {a["name"] for a in cases}
         if unknown:
-            raise RunError(f"unbekannte Aufgabe in dieser Auswahl: {', '.join(sorted(unknown))}")
+            raise RunError(f"unknown case in this selection: {', '.join(sorted(unknown))}")
         cases = [a for a in cases if a["name"] in name_list]
     if not cases:
-        raise RunError("keine Aufgabe ausgewählt")
+        raise RunError("no case selected")
     return cases
 
 
 @contextlib.contextmanager
 def _signals():
     def on_stop_signal(signum, _frame):
-        for s in previous:   # ein zweites Signal darf das Aufräumen nicht unterbrechen
+        for s in previous:   # a second signal must not interrupt the cleanup
             signal.signal(s, signal.SIG_IGN)
         raise Cancelled(signum)
     previous = {}
@@ -312,7 +312,7 @@ def _signals():
 def execute_round(args) -> int:
     dir_ = Path(args.dir).resolve()
     if not ROUND_OK.match(args.round):
-        raise RunError(f"ungültige Runde {args.round!r} (Buchstaben, Ziffern, . _ -)")
+        raise RunError(f"invalid round {args.round!r} (letters, digits, . _ -)")
     cases = select_cases(args.cases, args.group, args.only)
     check_target_folder(dir_)
     orchestra = shutil.which(os.environ.get("ORCHESTRA_BIN", "orchestra")) or ""
@@ -325,12 +325,12 @@ def execute_round(args) -> int:
         try:
             fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise RunError(f"Runde {args.round} läuft schon") from None
+            raise RunError(f"round {args.round} is already running") from None
         if path.exists():
             data = load_result(path)
             if data["environment"] != environment:
-                raise RunError(f"Runde {args.round} wurde mit anderem Orchestra-Stand oder anderen "
-                                 "Einstellungen begonnen; neue --round wählen")
+                raise RunError(f"round {args.round} was started with a different Orchestra state or different "
+                                 "settings; choose a new --round")
         else:
             data = {"format": FORMAT, "round": args.round, "start": run_log._iso(int(time.time() * 1000)),
                      "environment": environment, "repetitions": []}
@@ -338,9 +338,9 @@ def execute_round(args) -> int:
         finished = {(w["case"], w["number"]): w["case_state"] for w in data["repetitions"]}
         for a in cases:
             if any(name == a["name"] and state_id != case_state(a) for (name, _), state_id in finished.items()):
-                raise RunError(f"Aufgabe {a['name']} wurde seit Beginn der Runde geändert; neue --round wählen")
+                raise RunError(f"case {a['name']} changed since the round started; choose a new --round")
         errors = 0
-        # Reihum statt aufgabenweise: Schwankungen des Servers treffen so alle Aufgaben.
+        # In turn instead of case by case: server fluctuations then hit all cases.
         for number in range(1, args.repetitions + 1):
             for a in cases:
                 if (a["name"], number) in finished:
@@ -352,16 +352,16 @@ def execute_round(args) -> int:
                     print(f"ERROR: {exc}", file=sys.stderr, flush=True)
                     errors += 1
                     if worker_alive(f"{a['name']}-{number}", round_ / "arbeit" / f"{a['name']}-{number}"):
-                        return 1   # sonst rechnen zwei Worker gleichzeitig
+                        return 1   # otherwise two workers would compute at the same time
                     continue
                 data["repetitions"].append(w)
                 save(path, data)
                 if w["final_check"] is None:
                     errors += 1
-                word = {True: "OK", False: "NICHT BESTANDEN", None: "PRÜFUNG DEFEKT"}[w["accepted_at_end"]]
-                print(f"{word} {a['name']}-{number}: {w['status']}, {w['attempts']} Versuch(e), {w['explanation']}",
+                word = {True: "OK", False: "NOT PASSED", None: "CHECK BROKEN"}[w["accepted_at_end"]]
+                print(f"{word} {a['name']}-{number}: {w['status']}, {w['attempts']} attempt(s), {w['explanation']}",
                       flush=True)
-    print(f"Ergebnis: {path}")
+    print(f"Result: {path}")
     return 1 if errors else 0
 
 
@@ -373,5 +373,5 @@ def cmd_run(args) -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     except Cancelled as exc:
-        print("bench: abgebrochen; derselbe Aufruf setzt die Runde fort", file=sys.stderr)
+        print("bench: aborted; the same invocation continues the round", file=sys.stderr)
         return 128 + exc.args[0]
