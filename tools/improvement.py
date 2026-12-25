@@ -11,7 +11,7 @@ Measures without model calls, then asks a worker to evaluate:
 3. Write `<state>/improvement/<session>/reconciliation.md`: per metric
    target, measured value, gap and met/missed/not measurable; plus every
    failed run with evidence and paths to handoff, log and brief.
-4. Without `--nur-messen`, if there are failed runs or missed targets:
+4. Without `--measure-only`, if there are failed runs or missed targets:
    write `brief.md` next to it and start `orchestra run worker
    self_evaluation @… --output report.md` with it (working directory: the
    session folder). Otherwise: "nothing to improve", exit 0.
@@ -119,11 +119,11 @@ def read_session(argv):
         arg = argv[i]
         if arg == "--session" and i + 1 < len(argv):
             session = argv[i + 1]; i += 2
-        elif arg == "--nur-messen":
+        elif arg == "--measure-only":
             only_measure = True; i += 1
         else:
             raise ImproveError(f"unknown option: {arg} (usage: orchestra improve "
-                        f"[--session ID])", exit_code=2)
+                        f"[--session ID] [--measure-only])", exit_code=2)
     if session is None:
         session = os.environ.get("CLAUDE_CODE_SESSION_ID") or None
     if session is None:

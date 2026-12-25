@@ -344,7 +344,7 @@ class SessionAndTrigger(Base):
     def test_measure_only_does_not_trigger(self):
         self.start("a1", "broken", session="s1", time_ms=1000)
         self.result("a1", "broken", "FAILED", time_ms=1000)
-        rc, out, err = self.improve(["--session", "s1", "--nur-messen"])
+        rc, out, err = self.improve(["--session", "s1", "--measure-only"])
         self.assertEqual(rc, 0, err)
         self.assertIn("measure only", out)
         self.assertTrue((self.folder("s1") / "reconciliation.md").exists())
@@ -395,7 +395,7 @@ class MeasurementPitfalls(Base):
         # only "Failed runs (0)" — and no trigger from the failure list.
         # (lost_worker_time can go above 10 % from the finished runs; that is a
         # missed target value, not a failure — in measure-only mode we check the list.)
-        rc, out, err = self.improve(["--session", s, "--nur-messen"])
+        rc, out, err = self.improve(["--session", s, "--measure-only"])
         self.assertEqual(rc, 0, err)
         ab = self.reconciliation(s)
         self.assertIn("Failed runs (0)", ab)

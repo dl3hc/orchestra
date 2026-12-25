@@ -33,7 +33,7 @@
 #   orchestra memory [test | set <url|none>]  check the long-term memory (read-only) or change its address everywhere
 #   orchestra mode [sparsam|ausgewogen|schnell]  show or change the master's mode for this project
 #   orchestra stats [--session ID] [--task NAME] [--json]  runs and metrics from the run log
-#   orchestra improve [--session ID] [--nur-messen]  compare a session with the targets in self-improvement.md and
+#   orchestra improve [--session ID] [--measure-only]  compare a session with the targets in self-improvement.md and
 #                                   have at most three improvements proposed; changes nothing itself
 #   orchestra cancel <task>         end worker and supervisor, waiting ones too; no restart, no acceptance
 #   orchestra opencode [args]       start OpenCode interactively (with the addresses of this machine)
