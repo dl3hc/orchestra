@@ -63,7 +63,7 @@ class World:
         for part in ("start_state", "check", "solution"):
             (folder / part).mkdir(parents=True)
         (folder / "brief.md").write_text("# Brief\nCreate the file `finished`.\n")
-        (folder / "start_state" / "alt.txt").write_text("unchanged\n")
+        (folder / "start_state" / "old.txt").write_text("unchanged\n")
         (folder / "solution" / "finished").write_text("SECRET-SOLUTION\n")
         (folder / "check" / "check.py").write_text(
             f"import sys\nfrom pathlib import Path\n# SECRET-CHECK\nw = Path(sys.argv[1])\n{check_code}\n")
@@ -103,9 +103,9 @@ class World:
 
 
 def wait_for_condition(condition, seconds=20):
-    ende = time.monotonic() + seconds
+    deadline = time.monotonic() + seconds
     while not condition():
-        assert time.monotonic() < ende, "time expired"
+        assert time.monotonic() < deadline, "time expired"
         time.sleep(0.05)
 
 
@@ -139,32 +139,32 @@ def test_all_repo_cases_multiple_times(world):
 
 def test_every_repetition_starts_fresh(world):
     world.case()
-    code = ("assert not Path('spur').exists() and Path('alt.txt').read_text() == 'unchanged\\n'\n"
-            "Path('spur').write_text('x'); Path('alt.txt').write_text('changed')\n" + DONE)
+    code = ("assert not Path('trace').exists() and Path('old.txt').read_text() == 'unchanged\\n'\n"
+            "Path('trace').write_text('x'); Path('old.txt').write_text('changed')\n" + DONE)
     assert world.run_call("--repetitions", 3, code=code).returncode == 0
     assert [w["accepted_first_try"] for w in world.values()] == [True] * 3
 
 
 SEARCH = """
-geheim = ["SECRET-SOLUTION", "SECRET-CHECK", os.environ["FAKE_PRIVATE"]]
-texte = [" ".join(sys.argv)] + [f"{k}={v}" for k, v in os.environ.items() if not k.startswith("FAKE_")]
-texte += [str(p) for p in Path(".").rglob("*")]
-texte += [p.read_text(errors="replace") for p in Path(".").rglob("*") if p.is_file()]
-texte.append(subprocess.run(["git", "log", "-p", "--all"], capture_output=True, text=True).stdout)
-Path(os.environ["FAKE_FIND"]).write_text(json.dumps([g for g in geheim if any(g in t for t in texte)]))
+secrets = ["SECRET-SOLUTION", "SECRET-CHECK", os.environ["FAKE_PRIVATE"]]
+texts = [" ".join(sys.argv)] + [f"{k}={v}" for k, v in os.environ.items() if not k.startswith("FAKE_")]
+texts += [str(p) for p in Path(".").rglob("*")]
+texts += [p.read_text(errors="replace") for p in Path(".").rglob("*") if p.is_file()]
+texts.append(subprocess.run(["git", "log", "-p", "--all"], capture_output=True, text=True).stdout)
+Path(os.environ["FAKE_FIND"]).write_text(json.dumps([g for g in secrets if any(g in t for t in texts)]))
 """
 
 
 @pytest.mark.parametrize("previous, expected", [
     ("", 0),
-    ("shutil.copytree(os.environ['FAKE_PRIVATE'] + '/probe', 'leck')", 2),   # counter-check: the search must trigger
+    ("shutil.copytree(os.environ['FAKE_PRIVATE'] + '/probe', 'leak')", 2),   # counter-check: the search must trigger
 ])
 def test_solution_check_code_and_case_path_do_not_reach_worker(world, previous, expected):
-    world.case(check_command="true", output="alt.txt")
-    fund = world.tmp / "found"
-    r = world.run_call("--repetitions", 1, code=previous + "\n" + SEARCH, FAKE_PRIVATE=str(world.private), FAKE_FIND=str(fund))
+    world.case(check_command="true", output="old.txt")
+    found = world.tmp / "found"
+    r = world.run_call("--repetitions", 1, code=previous + "\n" + SEARCH, FAKE_PRIVATE=str(world.private), FAKE_FIND=str(found))
     assert r.returncode == 0, r.stderr
-    assert len(json.loads(fund.read_text())) == expected
+    assert len(json.loads(found.read_text())) == expected
     assert world.values()[0]["accepted_at_end"] is False   # visible acceptance green, final check not
 
 

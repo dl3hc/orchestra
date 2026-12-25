@@ -385,8 +385,8 @@ class MeasurementPitfalls(Base):
 
     def test_aborted_cancelled_running_and_timeout_are_not_failures(self):
         s = "s1"
-        self.start("a1", "t-abbruch", session=s, time_ms=1000)
-        self.end("a1", "t-abbruch", "cancelled", duration_s=5, time_ms=1000)
+        self.start("a1", "t-cancel", session=s, time_ms=1000)
+        self.end("a1", "t-cancel", "cancelled", duration_s=5, time_ms=1000)
         self.start("a2", "t-cancelled", session=s, time_ms=2000)
         self.result("a2", "t-cancelled", "CANCELLED", time_ms=2000)
         self.start("a3", "t-timeout", session=s, time_ms=3000)

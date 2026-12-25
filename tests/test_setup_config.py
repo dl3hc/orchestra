@@ -199,7 +199,7 @@ class TestCommandLine(unittest.TestCase):
 
     def test_parse_unknown_argument_or_profile(self):
         with self.assertRaises(ValueError):
-            setup_config._parse(["--quatsch"])
+            setup_config._parse(["--nonsense"])
         with self.assertRaises(ValueError):
             setup_config._parse(["--profil", "riesig"])
         with self.assertRaises(ValueError):
@@ -207,7 +207,7 @@ class TestCommandLine(unittest.TestCase):
 
     def test_unknown_argument_returns_exit_1_and_usage(self):
         # main() fails while parsing, before anything is read or written; env does not matter.
-        rc, out, err = _capture_main(["--quatsch"], env={})
+        rc, out, err = _capture_main(["--nonsense"], env={})
         self.assertEqual(rc, 1)
         self.assertIn("unknown argument", err)
         self.assertIn("orchestra init [--yes] [--profil klein|mittel|groß]", err)
@@ -381,13 +381,13 @@ class TestQuestionsInTerminal(SetupTestCase):
     def test_new_address_determines_models_and_context(self):
         new_entry, server, base = start_ollama_stub()
         self.addCleanup(server.server_close)
-        new_entry["nur-dort:latest"] = 65536
+        new_entry["only-there:latest"] = 65536
         self.set_is_tty(True)   # the previous address is not reachable
         stub = self.set_input([base, None, None, None, None])
         rc, _, err = self.executed([])
         self.assertEqual((rc, len(stub.questions)), (0, 5), err)
         d = self.file_values()
-        self.assertEqual((d["services"]["ollama"], d["workers"]["model"]), (base, "ollama/nur-dort:latest"))
+        self.assertEqual((d["services"]["ollama"], d["workers"]["model"]), (base, "ollama/only-there:latest"))
 
     def test_replace_keeps_own_values_and_matching_model(self):
         models, server, base = start_ollama_stub()

@@ -47,7 +47,7 @@ class Base(unittest.TestCase):
         self.addCleanup(lambda: p.poll() is None and p.kill())
         return p
 
-    def ende(self, p):
+    def finish(self, p):
         return p.communicate(timeout=50)[0], p.returncode
 
     def cli(self, *args, cwd=None):
@@ -55,8 +55,8 @@ class Base(unittest.TestCase):
         return r.stdout + r.stderr, r.returncode
 
     def wait_for_status(self, task, text, seconds=15):
-        ende = time.monotonic() + seconds
-        while time.monotonic() < ende:
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
             line = next((z for z in self.cli("status")[0].splitlines() if z.split()[:1] == [task]), "")
             if text in line:
                 return
@@ -70,21 +70,21 @@ class Chain(Base):
         self.wait_for_status("short1", "running")
         b = self.run_("ok", "--after", "short1")
         self.wait_for_status("ok", "for short1")
-        self.assertEqual(self.ende(a)[1], 0)
-        self.assertEqual(self.ende(b)[1], 0)
+        self.assertEqual(self.finish(a)[1], 0)
+        self.assertEqual(self.finish(b)[1], 0)
         self.assertGreater(float((self.p / "ok.txt").read_text()), float((self.p / "ende1").read_text()))
 
     def test_failed_predecessor_skips_the_whole_chain(self):
-        self.assertEqual(self.ende(self.run_("crash", "--retries", "0"))[1], 1)
-        text, rc = self.ende(self.run_("n1", "--after", "crash"))
+        self.assertEqual(self.finish(self.run_("crash", "--retries", "0"))[1], 1)
+        text, rc = self.finish(self.run_("n1", "--after", "crash"))
         self.assertEqual((text.splitlines()[0], rc), ("ORCHESTRA_SKIPPED n1", 6))
         self.assertIn("crash ended with FAILED", text)
-        self.assertEqual(self.ende(self.run_("n2", "--after", "n1"))[1], 6)
+        self.assertEqual(self.finish(self.run_("n2", "--after", "n1"))[1], 6)
         self.assertFalse((self.p / "n1.txt").exists())
 
     def test_unknown_predecessor_and_self_reference(self):
-        self.assertEqual(self.ende(self.run_("a", "--after", "gibtsnicht"))[1], 2)
-        self.assertEqual(self.ende(self.run_("b", "--after", "b"))[1], 2)
+        self.assertEqual(self.finish(self.run_("a", "--after", "missing"))[1], 2)
+        self.assertEqual(self.finish(self.run_("b", "--after", "b"))[1], 2)
 
 
 class Cancelled(Base):
@@ -93,11 +93,11 @@ class Cancelled(Base):
         self.wait_for_status("long1", "running")
         b = self.run_("n", "--after", "long1")
         self.wait_for_status("n", "for long1")
-        self.assertIn("already running", self.ende(self.run_("long1"))[0])
+        self.assertIn("already running", self.finish(self.run_("long1"))[0])
         time.sleep(1)
         self.assertEqual(self.cli("cancel", "long1")[1], 0)
-        self.assertEqual(self.ende(a), ("ORCHESTRA_CANCELLED long1\n", 5))
-        self.assertEqual(self.ende(b)[1], 6)
+        self.assertEqual(self.finish(a), ("ORCHESTRA_CANCELLED long1\n", 5))
+        self.assertEqual(self.finish(b)[1], 6)
         time.sleep(0.5)
         rest = subprocess.run(["pgrep", "-f", str(self.t)], capture_output=True, text=True).stdout.split()
         self.assertEqual(rest, [], "Processes of the cancelled run are still alive")
@@ -105,7 +105,7 @@ class Cancelled(Base):
         text, rc = self.cli("cancel", "long1")
         self.assertEqual(rc, 1)
         self.assertIn("is not running", text)
-        self.assertEqual(self.cli("cancel", "gibtsnicht")[1], 1)
+        self.assertEqual(self.cli("cancel", "missing")[1], 1)
 
     def test_foreign_pid_not_recognized_as_own(self):
         self.assertFalse(belongs_to(os.getpid(), "run_worker.py", "t", str(self.p)))
@@ -117,14 +117,14 @@ class CancelledAcceptance(Base):
         a = self.run_("ok", "--check", "sleep 53")
         self.wait_for_status("ok", "acceptance")
         self.assertEqual(self.cli("cancel", "ok")[1], 0)
-        self.assertEqual(self.ende(a)[1], 5)
+        self.assertEqual(self.finish(a)[1], 5)
         time.sleep(0.3)
         self.assertNotEqual(subprocess.run(["pgrep", "-xf", "sleep 53"], capture_output=True).returncode, 0)
 
 
 class Evidence(Base):
     def test_previous_log_remains_and_cause_in_the_run_log(self):
-        self.ende(self.run_("crash", "--retries", "1"))   # crash, one restart
+        self.finish(self.run_("crash", "--retries", "1"))   # crash, one restart
         d = self.p / ".orchestra" / "crash"
         self.assertIn("Compaction summary", (d / "log-previous.txt").read_text())
         self.assertEqual(self.cli("stats")[0].count("FAILED (summary_too_long)"), 2)
@@ -132,13 +132,13 @@ class Evidence(Base):
 
 class ResultFile(Base):
     def test_missing_file_is_a_failed_acceptance(self):
-        text, rc = self.ende(self.run_("ok", "--output", "mein bericht.md", "--retries", "0"))
+        text, rc = self.finish(self.run_("ok", "--output", "my report.md", "--retries", "0"))
         self.assertEqual(rc, 3)
-        self.assertIn("Result file missing or empty: " + str(self.p / "mein bericht.md"), text)
+        self.assertIn("Result file missing or empty: " + str(self.p / "my report.md"), text)
 
     def test_existing_file_and_own_acceptance(self):
-        self.assertEqual(self.ende(self.run_("ok", "--output", "ok.txt"))[1], 0)   # the fake opencode writes it
-        self.assertEqual(self.ende(self.run_("ok", "--output", "ok.txt", "--check", "false", "--retries", "0"))[1], 3)
+        self.assertEqual(self.finish(self.run_("ok", "--output", "ok.txt"))[1], 0)   # the fake opencode writes it
+        self.assertEqual(self.finish(self.run_("ok", "--output", "ok.txt", "--check", "false", "--retries", "0"))[1], 3)
 
 
 class Slot(Base):
@@ -153,10 +153,10 @@ class Slot(Base):
         route = self.run_("route")
         self.wait_for_status("route", "slot in the project")
         self.assertEqual(self.cli("cancel", "route")[1], 0)
-        self.assertEqual(self.ende(route)[1], 5)
+        self.assertEqual(self.finish(route)[1], 5)
         self.assertEqual(self.cli("cancel", "long", cwd=other_dir)[1], 0)
-        self.assertEqual(self.ende(long)[1], 5)
-        self.assertEqual(self.ende(wait_proc)[1], 0)
+        self.assertEqual(self.finish(long)[1], 5)
+        self.assertEqual(self.finish(wait_proc)[1], 0)
 
 
 class StatusWithoutRunJson(Base):
@@ -179,10 +179,10 @@ class StatusWithoutRunJson(Base):
     def test_final_message_in_log_takes_precedence_over_handoff(self):
         self.create("boundary", "orchestra: 6 compactions\nORCHESTRA_BLOCKED boundary\n")
         self.create("good", "ORCHESTRA_DONE good\n")
-        self.create("zuletzt", "ORCHESTRA_DONE zuletzt\nORCHESTRA_BLOCKED zuletzt\n")
+        self.create("last-line", "ORCHESTRA_DONE last-line\nORCHESTRA_BLOCKED last-line\n")
         self.assertEqual(self.line("boundary"), "BLOCKED")
         self.assertEqual(self.line("good"), "DONE")
-        self.assertEqual(self.line("zuletzt"), "BLOCKED")
+        self.assertEqual(self.line("last-line"), "BLOCKED")
 
     def test_dead_process_without_message_not_working(self):
         self.create("tot", "Error: crashed\n")
@@ -208,7 +208,7 @@ class Help(Base):
             collected, code = self.cli(option)
             self.assertEqual(code, 0)
             self.assertIn("orchestra stats", collected)
-        collected, code = self.cli("gibtsnicht")
+        collected, code = self.cli("missing")
         self.assertEqual(code, 1)
         self.assertIn("orchestra stats", collected)
 

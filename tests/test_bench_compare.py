@@ -11,9 +11,9 @@ sys.path.insert(0, str(TOOLS))
 import bench_compare as bv  # noqa: E402
 
 
-def w(case, worker_time=10.0, *, first_try=True, ende=True, lost=0, n_compact=1, group="open", state_id="s1"):
+def w(case, worker_time=10.0, *, first_try=True, at_end=True, lost=0, n_compact=1, group="open", state_id="s1"):
     return {"case": case, "case_state": state_id, "group": group, "accepted_first_try": first_try,
-            "accepted_at_end": ende, "worker_time_s": worker_time, "lost_time_s": lost, "compactions": n_compact}
+            "accepted_at_end": at_end, "worker_time_s": worker_time, "lost_time_s": lost, "compactions": n_compact}
 
 
 def round_(*repetitions, **environment):
@@ -26,7 +26,7 @@ def values(v, name):
 
 def test_quotas_mean_spread_and_difference():
     a = round_(w("x", 10.0, n_compact=0), w("x", 20.0, n_compact=1), w("x", 30.0, n_compact=2, first_try=False, lost=6))
-    b = round_(w("x", 40.0), w("x", 40.0, ende=False, first_try=False), w("x", 40.0))
+    b = round_(w("x", 40.0), w("x", 40.0, at_end=False, first_try=False), w("x", 40.0))
     x = values(bv.compare(a, b), "x")
     assert x["acceptance_first_try"]["a"] == {"value": pytest.approx(2 / 3), "measurable": 3, "of": 3, "count": 2}
     assert x["acceptance_at_end"]["difference"] == pytest.approx(-1 / 3)
@@ -38,7 +38,7 @@ def test_quotas_mean_spread_and_difference():
 
 
 def test_non_measurable_is_null_and_not_counted_in_denominator():
-    a = round_(w("x", None, n_compact=None, ende=None, first_try=None), w("x", 8.0, n_compact=None))
+    a = round_(w("x", None, n_compact=None, at_end=None, first_try=None), w("x", 8.0, n_compact=None))
     x = values(bv.compare(a, round_(w("x", 5.0), w("x", 5.0))), "x")
     assert x["worker_time_s"]["a"] == {"value": 8.0, "measurable": 1, "of": 2}
     assert x["acceptance_at_end"]["a"]["measurable"] == 1

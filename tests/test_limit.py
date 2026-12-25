@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 from run_worker import Limit, output_size
 
 
-def ende(soft, states, counter=range(1, 9)):
+def final_limit(soft, states, counter=range(1, 9)):
     """Compaction at which the run is cut off; states[0] is the state before the first one."""
     it = iter(states)
     latest = [None]
@@ -24,25 +24,25 @@ def ende(soft, states, counter=range(1, 9)):
 
 class LimitTest(unittest.TestCase):
     def test_without_progress_ends_at_the_fourth(self):
-        self.assertEqual(ende(3, ["a"]), 4)
+        self.assertEqual(final_limit(3, ["a"]), 4)
 
     def test_with_progress_until_hard_limit(self):
-        self.assertEqual(ende(3, list("abcdefghi")), 6)
+        self.assertEqual(final_limit(3, list("abcdefghi")), 6)
 
     def test_progress_stops(self):
-        self.assertEqual(ende(3, list("abcde") + ["e"]), 5)
+        self.assertEqual(final_limit(3, list("abcde") + ["e"]), 5)
 
     def test_early_progress_does_not_count(self):
-        self.assertEqual(ende(3, ["a", "b", "c", "c", "c"]), 4)
+        self.assertEqual(final_limit(3, ["a", "b", "c", "c", "c"]), 4)
 
     def test_not_measurable_is_not_progress(self):
-        self.assertEqual(ende(3, [None] * 9), 4)
+        self.assertEqual(final_limit(3, [None] * 9), 4)
 
     def test_higher_soft_limit_also_counts_as_hard(self):
-        self.assertEqual(ende(7, ["a"]), 8)
+        self.assertEqual(final_limit(7, ["a"]), 8)
 
     def test_skipped_counter_states(self):
-        self.assertEqual(ende(3, ["a"], [2, 5]), 5)
+        self.assertEqual(final_limit(3, ["a"], [2, 5]), 5)
 
     def test_same_counter_not_rescored(self):
         g = Limit(3, iter(["a", "b"]).__next__)

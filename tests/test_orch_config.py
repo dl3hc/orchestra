@@ -173,11 +173,11 @@ class TestUserConfigToml(unittest.TestCase):
         return orch_config.load_config(project=None, env=self.env)
 
     def test_values_are_taken_over(self):
-        self.write_file('[master]\nmode = "schnell"\nmodel = "claude-exotisch"\n[workers]\ncontext = 8192\n[services]\nmemory = "none"\n')
+        self.write_file('[master]\nmode = "schnell"\nmodel = "claude-exotic"\n[workers]\ncontext = 8192\n[services]\nmemory = "none"\n')
         k = self.load_config()
         self.assertEqual(k.values["master.mode"], "schnell")
         self.assertEqual(k.origin["master.mode"], orch_config.USER_CONFIG)
-        self.assertEqual(k.values["master.model"], "claude-exotisch")
+        self.assertEqual(k.values["master.model"], "claude-exotic")
         self.assertEqual(k.values["workers.context"], 8192)
         self.assertEqual(k.values["services.memory"], "none")
         self.assertEqual(k.errors, [])
@@ -370,7 +370,7 @@ class TestValueValidation(unittest.TestCase):
         self.assertEqual(len(self.load_with(**{"workers.timeout_minutes": 0}).errors), 1)
 
     def test_mode_and_ui_must_have_valid_values(self):
-        self.assertTrue(any("master.mode" in m["text"] for m in self.load_with(**{"master.mode": "blitz"}).errors))
+        self.assertTrue(any("master.mode" in m["text"] for m in self.load_with(**{"master.mode": "turbo"}).errors))
         self.assertTrue(any("ui.herdr" in m["text"] for m in self.load_with(**{"ui.herdr": "vielleicht"}).errors))
         self.assertEqual(self.load_with(**{"master.mode": "schnell", "ui.herdr": "none"}).errors, [])
 

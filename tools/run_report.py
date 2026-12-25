@@ -539,7 +539,7 @@ def wait_for_predecessor(predecessor, project):
 def fetch_project_slot(project):
     """Holds a slot for one of at most ORCHESTRA_MAX_WORKERS (default 1)
     concurrent runs of THIS project: run_worker.acquire_slot with a
-    project-specific state subfolder (<state>/projekte/<sha256(abspath)[:16]>/slots).
+    project-specific state subfolder (<state>/projects/<sha256(abspath)[:16]>/slots).
     The descriptor stays open until the process ends (flock drops with the process).
     Returns: fd or None — if the state folder cannot be created (e.g. read-only),
     there is no limit, the run proceeds anyway."""
@@ -548,7 +548,7 @@ def fetch_project_slot(project):
         max_workers = orch_config.validate(orch_config.load_config(project), "workers.max_parallel")
         state = os.environ.get("ORCHESTRA_STATE_DIR") or os.path.expanduser(run_worker.STATE_DIR_DEFAULT)
         key = hashlib.sha256(os.path.abspath(project).encode("utf-8")).hexdigest()[:16]
-        base_dir = os.path.join(state, "projekte", key)
+        base_dir = os.path.join(state, "projects", key)
         stop_event = threading.Event()       # signals kill the process anyway (see _install_signals)
         with contextlib.redirect_stdout(sys.stderr):   # "waiting for a slot" is info, not a report
             fd = run_worker.acquire_slot(max_workers, base_dir, stop_event)

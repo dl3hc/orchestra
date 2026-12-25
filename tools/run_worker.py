@@ -411,10 +411,10 @@ def error_cause(dir_):
     """Cause of a run without a completion message from the last 50 log lines, otherwise `unknown`."""
     try:
         with open(os.path.join(dir_, "log.txt"), encoding="utf-8", errors="replace") as fh:
-            ende = "".join(fh.readlines()[-50:])
+            tail = "".join(fh.readlines()[-50:])
     except OSError:
         return "unknown"
-    return next((root_cause for pattern, root_cause in ERROR_PATTERNS if pattern in ende), "unknown")
+    return next((root_cause for pattern, root_cause in ERROR_PATTERNS if pattern in tail), "unknown")
 
 
 def reported_status(dir_, task):

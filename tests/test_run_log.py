@@ -122,9 +122,9 @@ class Base(unittest.TestCase):
 
     def wait_for_pid_file(self, task, timeout=30):
         """Wait for a worker's pid file; returns: pid."""
-        ende = time.monotonic() + timeout
+        deadline = time.monotonic() + timeout
         path = self.project / ".orchestra" / task / "pid"
-        while time.monotonic() < ende:
+        while time.monotonic() < deadline:
             try:
                 return int(path.read_text().strip())
             except (OSError, ValueError):
@@ -226,8 +226,8 @@ class Case3WorkerDirect(Base):
 class Case4Sigterm(Base):
 
     def wait_for_termination(self, pid, timeout=30):
-        ende = time.monotonic() + timeout
-        while time.monotonic() < ende:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
             try:
                 os.kill(pid, 0)
             except ProcessLookupError:
@@ -265,8 +265,8 @@ class Case4Sigterm(Base):
         pid_a = self.wait_for_pid_file("t4a")
         # A occupies the only slot before B starts: wait for the slot file.
         slot = self.state / "slots" / "slot-1"
-        ende = time.monotonic() + 30
-        while time.monotonic() < ende and not slot.exists():
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and not slot.exists():
             time.sleep(0.05)
         self.assertTrue(slot.exists(), "A did not occupy a slot")
         time.sleep(0.5)
@@ -420,10 +420,10 @@ class Case8Cleanup(Base):
         now = int(time.time() * 1000)
         old_ms = now - 91 * 86400 * 1000          # 91 days ago → must be removed
         path = self.state / run_log.LOG_NAME
-        old = dict(run_log.event("alt-id", "start", "t8"), time_ms=old_ms, worker_time=None)
+        old = dict(run_log.event("old-id", "start", "t8"), time_ms=old_ms, worker_time=None)
         path.write_text(json.dumps(old) + "\n"
                        + "broken line\n"            # no date → always remains
-                       + json.dumps(run_log.event("neu-id", "start", "t8")) + "\n",
+                       + json.dumps(run_log.event("new-id", "start", "t8")) + "\n",
                        encoding="utf-8")
 
         # Parallel appender: 30 new events (all "now" → must never be lost)
@@ -449,8 +449,8 @@ class Case8Cleanup(Base):
         events, corrupt = run_log.read_events(str(self.state))
         ids = {ev.get("id") for ev in events}
         self.assertEqual(len(ids), 31)
-        self.assertNotIn("alt-id", ids)
-        self.assertIn("neu-id", ids)
+        self.assertNotIn("old-id", ids)
+        self.assertIn("new-id", ids)
         for i in range(30):
             self.assertIn(f"app-{i}", ids)
         self.assertEqual(corrupt, 1)                 # the broken line survived the cleanup
@@ -547,7 +547,7 @@ class Case11TaskFilter(Base):
     def write_attempt(self, task, session=None, attempt=1, status="DONE",
                           acceptance="ok", duration=5.0, project="proj-a", run_id=None):
         """Write a complete event set (start/end/result) directly into the log."""
-        entry_id = run_id or f"lauf-{task}-{attempt}-{session or 'without'}"
+        entry_id = run_id or f"run-{task}-{attempt}-{session or 'without'}"
         field_names = {"session": session, "attempt": attempt, "project": project}
         evs = [dict(run_log.event(entry_id, "start", task), **field_names),
                dict(run_log.event(entry_id, "end", task), **field_names,
@@ -687,7 +687,7 @@ class Case11TaskFilter(Base):
         self.assertEqual(r.returncode, 2)
         self.assertIn("stats: --task expects a value", r.stderr)
         # unknown option now also shows the extended usage line
-        r = self.orchestra("stats", "--falsch", timeout=60)
+        r = self.orchestra("stats", "--wrong", timeout=60)
         self.assertEqual(r.returncode, 2)
         self.assertIn("--task NAME", r.stderr)
 

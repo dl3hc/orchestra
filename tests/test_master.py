@@ -16,7 +16,7 @@ def use(name, i, text="x"):
 
 
 def run_hook(tmp_path, event, records, **extra):
-    log = tmp_path / "sitzung.jsonl"
+    log = tmp_path / "session.jsonl"
     log.write_text("\n".join(json.dumps(r) for r in records))
     inp = {"hook_event_name": event, "transcript_path": str(log), "session_id": "abcdef123456", "cwd": "/p", **extra}
     r = subprocess.run([sys.executable, str(REPO / "tools/memory_hook.py")], input=json.dumps(inp), text=True, capture_output=True,
@@ -93,11 +93,11 @@ def test_master_invocation(tmp_path, monkeypatch):
 def test_hooks_integration_is_idempotent(tmp_path):
     dst = tmp_path / "settings.json"
     dst.write_text(json.dumps({"theme": "dark", "hooks": {"Stop": [{"hooks": [
-        {"type": "command", "command": "alt  # orchestra-memory"}, {"type": "command", "command": "fremd"}]}]}}))
+        {"type": "command", "command": "old  # orchestra-memory"}, {"type": "command", "command": "foreign"}]}]}}))
     for _ in range(2):
         subprocess.run([sys.executable, str(REPO / "tools/merge_claude_hooks.py"), str(REPO / "config/claude/memory-hooks.json"),
                         str(dst), "http://mem:1/mcp/"], check=True, capture_output=True)
     s = json.loads(dst.read_text())
     cmds = [h["command"] for g in s["hooks"]["Stop"] for h in g["hooks"]]
-    assert s["theme"] == "dark" and cmds[0] == "fremd" and len(cmds) == 2
+    assert s["theme"] == "dark" and cmds[0] == "foreign" and len(cmds) == 2
     assert str(REPO / "tools/memory_hook.py") in cmds[1] and "__" not in dst.read_text().replace("__init__", "")
