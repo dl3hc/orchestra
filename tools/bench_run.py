@@ -217,7 +217,7 @@ def rate(case: dict, status: str, attempts: list[dict], statuses: dict,
 def repetition(case: dict, number: int, round_: Path, orchestra: str,
                  role: str | None, time_limit: int | None, opencode_config: str | None) -> dict:
     task = f"{case['name']}-{number}"
-    folder, state = round_ / "arbeit" / task, round_ / "state"
+    folder, state = round_ / "work" / task, round_ / "state"
     env = dict(os.environ, ORCHESTRA_STATE_DIR=str(state), HERDR_ENV="0", PWD=str(folder))
     env.pop("OLDPWD", None)
     if folder.exists():   # Leftover from an aborted benchmark
@@ -351,7 +351,7 @@ def execute_round(args) -> int:
                 except RunError as exc:
                     print(f"ERROR: {exc}", file=sys.stderr, flush=True)
                     errors += 1
-                    if worker_alive(f"{a['name']}-{number}", round_ / "arbeit" / f"{a['name']}-{number}"):
+                    if worker_alive(f"{a['name']}-{number}", round_ / "work" / f"{a['name']}-{number}"):
                         return 1   # otherwise two workers would compute at the same time
                     continue
                 data["repetitions"].append(w)
