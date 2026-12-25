@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""Endprüfung der Aufgabe `bug-without-test`.
+"""Final check of the task `bug-without-test`.
 
-Aufruf: `check.py <worker-ordner>`.
+Usage: `check.py <worker-folder>`.
 
-Prüft zwei Dinge:
-1. Das Verhalten des Pakets `bestellung` ist korrekt — auch in Fällen, die der
-   Auftrag nicht nennt (die Grenzen der Mengenrabatt-Staffeln bei genau
-   100/500/1000 Stück, Menge 0, Rundung, Zusammenfassung, IO; die Eingabe
-   wird nicht verändert, der Rabatt gilt pro Position).
-2. Die Tests des Workers bestehen gegen den Code des Workers und scheitern
-   gegen das ursprüngliche, fehlerhafte Paket (in einer Temp-Kopie).
+Checks two things:
+1. The behavior of the `order` package is correct — also in cases the
+   task does not mention (the boundaries of the quantity discount tiers at
+   exactly 100/500/1000 pieces, quantity 0, rounding, summary, IO; the
+   input is not changed, the discount applies per line item).
+2. The worker's tests pass against the worker's code and fail
+   against the original, buggy package (in a temp copy).
 
-Der Worker-Ordner wird nicht verändert. Exit: 0 bestanden, 1 nicht bestanden.
-Nur Python-Standardbibliothek, kein pytest.
+The worker folder is not changed. Exit: 0 passed, 1 not passed.
+Only Python standard library, no pytest.
 """
 from __future__ import annotations
 
@@ -26,80 +26,79 @@ from pathlib import Path
 REPO_START_STATE = Path(__file__).resolve().parents[1] / "start_state"
 
 BEHAVIOR_CHECK = '''\
-"""Verdeckte Verhaltensprüfung für das Paket bestellung (Endprüfung)."""
+"""Hidden behavior check for the order package (final check)."""
 import tempfile
 from pathlib import Path
 
-from bestellung import (bestellungen, katalog, rechnung, staffeln, steuer,
-                        zusammenfassung)
+from order import (orders, catalog, invoice, tiers, tax, summary)
 
 
 def main():
-    # Fälle, die der Auftrag nicht nennt: die Grenzen der Staffeln.
-    assert staffeln.rabatt_prozent(0) == 0, "Menge 0: kein Rabatt"
-    assert staffeln.rabatt_prozent(99) == 0, "99 Stück: noch keine Staffel"
-    assert staffeln.rabatt_prozent(100) == 10, "genau 100 Stück: 10 %"
-    assert staffeln.rabatt_prozent(101) == 10, "101 Stück: 10 %"
-    assert staffeln.rabatt_prozent(500) == 25, "genau 500 Stück: 25 %"
-    assert staffeln.rabatt_prozent(501) == 25, "501 Stück: 25 %"
-    assert staffeln.rabatt_prozent(1000) == 40, "genau 1000 Stück: 40 %"
-    assert staffeln.rabatt_prozent(1001) == 40, "1001 Stück: 40 %"
-    assert staffeln.rabatt_cents(115, 10) == 11, "Rabatt auf den Cent ab"
-    assert staffeln.rabatt_cents(15000, 0) == 0, "0 % Rabatt"
+    # Cases the task does not mention: the tier boundaries.
+    assert tiers.discount_percent(0) == 0, "Quantity 0: no discount"
+    assert tiers.discount_percent(99) == 0, "99 pieces: not yet a tier"
+    assert tiers.discount_percent(100) == 10, "exactly 100 pieces: 10 %"
+    assert tiers.discount_percent(101) == 10, "101 pieces: 10 %"
+    assert tiers.discount_percent(500) == 25, "exactly 500 pieces: 25 %"
+    assert tiers.discount_percent(501) == 25, "501 pieces: 25 %"
+    assert tiers.discount_percent(1000) == 40, "exactly 1000 pieces: 40 %"
+    assert tiers.discount_percent(1001) == 40, "1001 pieces: 40 %"
+    assert tiers.discount_cents(115, 10) == 11, "Discount rounded down to the cent"
+    assert tiers.discount_cents(15000, 0) == 0, "0 % discount"
 
-    assert steuer.steuer_cents(0) == 0, "Steuer auf 0"
-    assert steuer.steuer_cents(2565) == 487, "Steuer 19 % auf 2565"
-    assert steuer.netto_von_brutto(16065) == 13500, "Netto von brutto"
+    assert tax.tax_cents(0) == 0, "Tax on 0"
+    assert tax.tax_cents(2565) == 487, "Tax 19 % of 2565"
+    assert tax.net_from_gross(16065) == 13500, "Net from gross"
 
-    assert katalog.preis("blech") == 2450, "Katalogpreis"
-    assert katalog.ist_im_katalog("mutter"), "Artikel im Katalog"
-    assert katalog.artikel_namen() == ["blech", "mutter", "schraube"], "sortiert"
+    assert catalog.price("sheet") == 2450, "Catalog price"
+    assert catalog.is_in_catalog("nut"), "Article in catalog"
+    assert catalog.article_names() == ["nut", "screw", "sheet"], "sorted"
 
-    # Rechnungen an den Grenzen und daneben, andere Artikel schließen mit ein.
-    assert rechnung.position("schraube", 100) == {
-        "netto": 15000, "rabatt": 1500, "steuer": 2565, "brutto": 16065}, "100 Schrauben"
-    assert rechnung.position("mutter", 500) == {
-        "netto": 47500, "rabatt": 11875, "steuer": 6768, "brutto": 42393}, "500 Muttern"
-    assert rechnung.position("blech", 1000) == {
-        "netto": 2450000, "rabatt": 980000, "steuer": 279300,
-        "brutto": 1749300}, "1000 Bleche"
-    assert rechnung.position("schraube", 99) == {
-        "netto": 14850, "rabatt": 0, "steuer": 2821, "brutto": 17671}, "99 Schrauben"
-    assert rechnung.position("schraube", 0) == {
-        "netto": 0, "rabatt": 0, "steuer": 0, "brutto": 0}, "0 Stück"
+    # Invoices at the boundaries and next to them, other articles included.
+    assert invoice.line("screw", 100) == {
+        "net": 15000, "discount": 1500, "tax": 2565, "gross": 16065}, "100 screws"
+    assert invoice.line("nut", 500) == {
+        "net": 47500, "discount": 11875, "tax": 6768, "gross": 42393}, "500 nuts"
+    assert invoice.line("sheet", 1000) == {
+        "net": 2450000, "discount": 980000, "tax": 279300,
+        "gross": 1749300}, "1000 sheets"
+    assert invoice.line("screw", 99) == {
+        "net": 14850, "discount": 0, "tax": 2821, "gross": 17671}, "99 screws"
+    assert invoice.line("screw", 0) == {
+        "net": 0, "discount": 0, "tax": 0, "gross": 0}, "0 pieces"
 
-    # Zusammenfassung über mehrere Positionen; der Rabatt gilt pro Position.
-    positionen = [{"artikel": "schraube", "menge": 100},
-                  {"artikel": "schraube", "menge": 900},
-                  {"artikel": "mutter", "menge": 1000}]
-    original = [dict(p) for p in positionen]
-    ergebnis = zusammenfassung.zusammenfassen(positionen)
-    assert ergebnis["schraube"] == {"menge": 1000, "netto": 150000,
-                                     "rabatt": 35250, "steuer": 21802,
-                                     "brutto": 136552}, "Zusammenfassung Schrauben"
-    assert ergebnis["mutter"] == {"menge": 1000, "netto": 95000,
-                                   "rabatt": 38000, "steuer": 10830,
-                                   "brutto": 67830}, "Zusammenfassung Muttern"
-    assert zusammenfassung.sortiere_nach_brutto(ergebnis) == ["schraube", "mutter"], "Sortierung"
-    assert positionen == original, "Eingabe darf nicht verändert werden"
+    # Summary over multiple line items; the discount applies per line item.
+    items = [{"article": "screw", "quantity": 100},
+             {"article": "screw", "quantity": 900},
+             {"article": "nut", "quantity": 1000}]
+    original = [dict(p) for p in items]
+    result = summary.summarize(items)
+    assert result["screw"] == {"quantity": 1000, "net": 150000,
+                               "discount": 35250, "tax": 21802,
+                               "gross": 136552}, "Summary screws"
+    assert result["nut"] == {"quantity": 1000, "net": 95000,
+                             "discount": 38000, "tax": 10830,
+                             "gross": 67830}, "Summary nuts"
+    assert summary.sort_by_gross(result) == ["screw", "nut"], "Sort order"
+    assert items == original, "Input must not be changed"
 
-    # IO und Prüfung der Bestellungen.
-    assert bestellungen.gesamt_menge(positionen) == 2000, "Gesamtmenge"
-    assert bestellungen.nach_artikel_gruppieren(positionen) == {
-        "schraube": 1000, "mutter": 1000}, "Gruppierung"
-    for ungultig in ([{"artikel": "zahnrad", "menge": 1}],
-                     [{"artikel": "schraube", "menge": -1}]):
+    # IO and validation of the orders.
+    assert orders.total_quantity(items) == 2000, "Total quantity"
+    assert orders.group_by_article(items) == {
+        "screw": 1000, "nut": 1000}, "Grouping"
+    for invalid in ([{"article": "gear", "quantity": 1}],
+                    [{"article": "screw", "quantity": -1}]):
         try:
-            bestellungen.pruefe(ungultig)
+            orders.validate(invalid)
         except ValueError:
             pass
         else:
-            raise AssertionError(f"pruefe lehnt {ungultig} nicht ab")
+            raise AssertionError(f"validate does not reject {invalid}")
     with tempfile.TemporaryDirectory() as tmp:
-        pfad = Path(tmp) / "bestellungen.json"
-        bestellungen.speichere_bestellungen(pfad, positionen)
-        assert bestellungen.lese_bestellungen(pfad) == positionen, "Schreib-Lesen-Runde"
-    print("verhalten ok")
+        path = Path(tmp) / "orders.json"
+        orders.write_orders(path, items)
+        assert orders.read_orders(path) == items, "Write-read round trip"
+    print("behavior ok")
 
 
 main()
@@ -107,7 +106,7 @@ main()
 
 
 def _run(cmd, cwd, env=None, time_limit=120):
-    """Kommando laufen lassen; gibt (returncode, stdout, stderr) zurück."""
+    """Run the command; returns (returncode, stdout, stderr)."""
     proc_env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", HERDR_ENV="0")
     if env:
         proc_env.update(env)
@@ -116,81 +115,81 @@ def _run(cmd, cwd, env=None, time_limit=120):
                            capture_output=True, text=True, timeout=time_limit)
         return r.returncode, r.stdout, r.stderr
     except subprocess.TimeoutExpired:
-        return -1, "", "Zeitüberschreitung"
+        return -1, "", "Timeout"
 
 
 def _error_message(stdout, stderr):
-    """Kurze Begründung: letzte nicht leere Zeile, sonst Standardmeldung."""
+    """Short reason: last non-empty line, otherwise a default message."""
     for text in (stdout, stderr):
         lines = [z for z in text.splitlines() if z.strip()]
         if lines:
             return lines[-1].strip()
-    return "keine Ausgabe"
+    return "no output"
 
 
 def main() -> int:
     if len(sys.argv) != 2:
-        print("Aufruf: check.py <worker-ordner>", file=sys.stderr)
+        print("Usage: check.py <worker-folder>", file=sys.stderr)
         return 2
     worker = Path(sys.argv[1]).resolve()
     if not worker.is_dir():
-        print(f"Nicht bestanden: Worker-Ordner {worker} existiert nicht")
+        print(f"Not passed: worker folder {worker} does not exist")
         return 1
 
     with tempfile.TemporaryDirectory(prefix="bench-bug-without-test-") as tmp:
         tmp_path = Path(tmp)
 
-        # 1. Verhalten: korrekte Beträge auch in unbenannten Fällen.
-        check_folder = tmp_path / "verhalten"
+        # 1. Behavior: correct amounts also in unnamed cases.
+        check_folder = tmp_path / "behavior"
         check_folder.mkdir()
-        script_path = check_folder / "pruefe_verhalten.py"
+        script_path = check_folder / "behavior_check.py"
         script_path.write_text(BEHAVIOR_CHECK, encoding="utf-8")
         rc, out, err = _run([sys.executable, str(script_path)], cwd=check_folder,
                              env={"PYTHONPATH": str(worker)})
         if rc != 0:
-            print(f"Nicht bestanden: Verhalten des Pakets bestellung falsch: "
+            print(f"Not passed: behavior of the order package is wrong: "
                   f"{_error_message(out, err)}")
             return 1
 
-        # 2a. Die Tests des Workers bestehen gegen den Worker-Code. Die Tests
-        #     laufen nur in einer Temp-Kopie, nie im Worker-Ordner selbst.
+        # 2a. The worker's tests pass against the worker's code. The tests
+        #     only run in a temp copy, never in the worker folder itself.
         copy_dir = tmp_path / "copy_dir"
         try:
             shutil.copytree(worker, copy_dir)
         except OSError as e:
-            print(f"Nicht bestanden: Worker-Ordner nicht lesbar: {e}")
+            print(f"Not passed: worker folder not readable: {e}")
             return 1
         rc, out, err = _run([sys.executable, "-m", "unittest", "discover"],
                              cwd=copy_dir)
         if rc != 0:
-            print(f"Nicht bestanden: Tests des Workers sind nicht grün: "
+            print(f"Not passed: the worker's tests are not green: "
                   f"{_error_message(out, err)}")
             return 1
 
-        # 2b. Dieselben Tests müssen gegen das ursprüngliche, fehlerhafte Paket
-        #     scheitern (zweite Temp-Kopie: bestellung-Paket durch Original
-        #     ersetzen).
-        copy_original = tmp_path / "kopie-original"
+        # 2b. The same tests must fail against the original, buggy package
+        #     (second temp copy: replace the order package with the original).
+        copy_original = tmp_path / "copy_original"
         try:
             shutil.copytree(worker, copy_original)
-            original = REPO_START_STATE / "bestellung"
-            target = copy_original / "bestellung"
+            original = REPO_START_STATE / "order"
+            target = copy_original / "order"
             if target.exists():
                 shutil.rmtree(target)
             shutil.copytree(original, target)
         except OSError as e:
-            print(f"Nicht bestanden: Kopie fehlgeschlagen: {e}")
+            print(f"Not passed: copy failed: {e}")
             return 1
         rc, out, err = _run([sys.executable, "-m", "unittest", "discover"],
                              cwd=copy_original)
-        # Nur eine verletzte Erwartung ist ein Beleg. Ein ERROR entsteht auch, wenn die Tests eine
-        # neue Hilfsfunktion des Workers importieren, die es im Original nicht gibt.
+        # Only a violated expectation is evidence. An ERROR also arises when
+        # the tests import a new helper function of the worker that does not
+        # exist in the original.
         if not any(line.startswith("FAIL:") for line in err.splitlines()):
-            print("Nicht bestanden: Kein Test des Workers schlägt gegen das ursprüngliche "
-                  "fehlerhafte Paket fehl — sie decken den Fehler nicht ab")
+            print("Not passed: no worker test fails against the original, "
+                  "buggy package — they do not cover the bug")
             return 1
 
-    print("Endprüfung bestanden")
+    print("Final check passed")
     return 0
 
 

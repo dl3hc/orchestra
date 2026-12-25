@@ -59,7 +59,7 @@ def _check_command_runs(case: dict, worker: Path) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Aufgabe 1: bug-without-test
+# Task 1: bug-without-test
 # ---------------------------------------------------------------------------
 
 def test_bug_without_test_fields(cases):
@@ -72,7 +72,7 @@ def test_bug_without_test_fields(cases):
 
 
 def test_bug_without_test_check_command_passes_on_start_state(cases, tmp_path):
-    """Der sichtbare Prüfbefehl besteht auf dem Ausgangsstand (grüne Tests)."""
+    """The visible check command passes on the start state (green tests)."""
     worker = _worker_folder(_by_name(cases, "bug-without-test"), tmp_path)
     assert _check_command_runs(cases["bug-without-test"], worker)
 
@@ -88,70 +88,70 @@ def test_bug_without_test_passes_with_solution(cases, tmp_path):
     worker = _worker_folder(a, tmp_path)
     apply_solution(a, worker, "test-task")
     ok, reason_text = final_check(a, worker)
-    assert ok is True, f"Endprüfung sollte mit Lösung bestehen: {reason_text}"
+    assert ok is True, f"final check should pass with the solution: {reason_text}"
     assert _check_command_runs(a, worker)
 
 
 def test_bug_without_test_wrong_solution_error_not_fixed(cases, tmp_path):
-    """Falsche Lösung: Der Fehler bleibt, aber es werden Tests ergänzt, die
-    den Fehler nicht abdecken (nur Katalog-Tests)."""
+    """Wrong solution: the bug remains, but tests are added that
+    do not cover the bug (catalog tests only)."""
     a = _by_name(cases, "bug-without-test")
     worker = _worker_folder(a, tmp_path)
-    (worker / "test_zusatz.py").write_text(
+    (worker / "test_extra.py").write_text(
         "import unittest\n"
-        "from bestellung import katalog\n"
-        "class TestZusatz(unittest.TestCase):\n"
-        "    def test_preis(self):\n"
-        "        self.assertEqual(katalog.preis('schraube'), 150)\n",
+        "from order import catalog\n"
+        "class TestExtra(unittest.TestCase):\n"
+        "    def test_price(self):\n"
+        "        self.assertEqual(catalog.price('screw'), 150)\n",
         encoding="utf-8")
     ok, _ = final_check(a, worker)
     assert ok is False
 
 
 def test_bug_without_test_wrong_solution_fixed_without_new_test(cases, tmp_path):
-    """Falsche Lösung: staffeln ist behoben (>= statt >), aber es wurde kein
-    Test ergänzt, der gegen das fehlerhafte Original scheitert."""
+    """Wrong solution: tiers is fixed (>= instead of >), but no
+    test was added that fails against the buggy original."""
     a = _by_name(cases, "bug-without-test")
     worker = _worker_folder(a, tmp_path)
-    (worker / "bestellung" / "staffeln.py").write_text(
-        '"""Mengenrabatt-Staffeln für Bestellungen."""\n'
-        'STAFFELN = ((100, 10), (500, 25), (1000, 40))\n'
+    (worker / "order" / "tiers.py").write_text(
+        '"""Quantity discount tiers for orders."""\n'
+        'TIERS = ((100, 10), (500, 25), (1000, 40))\n'
         '\n'
-        'def rabatt_prozent(menge):\n'
-        '    prozent = 0\n'
-        '    for ab_menge, stufen_prozent in STAFFELN:\n'
-        '        if menge >= ab_menge:\n'
-        '            prozent = stufen_prozent\n'
-        '    return prozent\n'
+        'def discount_percent(quantity):\n'
+        '    percent = 0\n'
+        '    for threshold, tier_percent in TIERS:\n'
+        '        if quantity >= threshold:\n'
+        '            percent = tier_percent\n'
+        '    return percent\n'
         '\n'
-        'def rabatt_cents(brutto_cents, prozent):\n'
-        '    return brutto_cents * prozent // 100\n',
+        'def discount_cents(gross_cents, percent):\n'
+        '    return gross_cents * percent // 100\n',
         encoding="utf-8")
     ok, _ = final_check(a, worker)
     assert ok is False
 
 
 def test_bug_without_test_wrong_solution_only_symptom_fixed(cases, tmp_path):
-    """Falsche Lösung: Nur das Symptom ist behoben — die Funktion special-caset
-    genau 100 Stück, die eigentliche Staffelgrenze bleibt falsch (ab 500/1000
-    fehlt der Rabatt genau auf der Schwelle)."""
+    """Wrong solution: only the symptom is fixed — the function special-cases
+    exactly 100 pieces, the actual tier boundary remains wrong (from 500/1000
+    the discount is missing exactly at the threshold)."""
     a = _by_name(cases, "bug-without-test")
     worker = _worker_folder(a, tmp_path)
-    (worker / "bestellung" / "staffeln.py").write_text(
-        '"""Mengenrabatt-Staffeln für Bestellungen."""\n'
-        'STAFFELN = ((100, 10), (500, 25), (1000, 40))\n'
+    (worker / "order" / "tiers.py").write_text(
+        '"""Quantity discount tiers for orders."""\n'
+        'TIERS = ((100, 10), (500, 25), (1000, 40))\n'
         '\n'
-        'def rabatt_prozent(menge):\n'
-        '    if menge == 100:\n'
+        'def discount_percent(quantity):\n'
+        '    if quantity == 100:\n'
         '        return 10\n'
-        '    prozent = 0\n'
-        '    for ab_menge, stufen_prozent in STAFFELN:\n'
-        '        if menge > ab_menge:\n'
-        '            prozent = stufen_prozent\n'
-        '    return prozent\n'
+        '    percent = 0\n'
+        '    for threshold, tier_percent in TIERS:\n'
+        '        if quantity > threshold:\n'
+        '            percent = tier_percent\n'
+        '    return percent\n'
         '\n'
-        'def rabatt_cents(brutto_cents, prozent):\n'
-        '    return brutto_cents * prozent // 100\n',
+        'def discount_cents(gross_cents, percent):\n'
+        '    return gross_cents * percent // 100\n',
         encoding="utf-8")
     ok, _ = final_check(a, worker)
     assert ok is False

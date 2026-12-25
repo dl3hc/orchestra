@@ -458,15 +458,15 @@ def test_briefs_do_not_name_check_or_solution(cases):
 
 
 def test_bug_without_test_import_error_is_not_evidence(cases, tmp_path):
-    """Tests, die nur wegen einer neuen Hilfsfunktion am Original scheitern, decken den Fehler nicht ab."""
+    """Tests that fail on the original only because of a new helper function do not cover the bug."""
     case = next(a for a in cases if a["name"] == "bug-without-test")
     folder = tmp_path / "w"
     shutil.copytree(case["folder"] / "start_state", folder)
-    shutil.copy(case["folder"] / "solution" / "bestellung" / "staffeln.py", folder / "bestellung")
-    with open(folder / "bestellung" / "staffeln.py", "a", encoding="utf-8") as fh:
-        fh.write("\n\ndef neu():\n    return 1\n")
-    (folder / "test_neu.py").write_text(
-        "import unittest\nfrom bestellung.staffeln import neu\n\n\nclass T(unittest.TestCase):\n"
-        "    def test_neu(self):\n        self.assertEqual(neu(), 1)\n", encoding="utf-8")
+    shutil.copy(case["folder"] / "solution" / "order" / "tiers.py", folder / "order")
+    with open(folder / "order" / "tiers.py", "a", encoding="utf-8") as fh:
+        fh.write("\n\ndef new():\n    return 1\n")
+    (folder / "test_new.py").write_text(
+        "import unittest\nfrom order.tiers import new\n\n\nclass T(unittest.TestCase):\n"
+        "    def test_new(self):\n        self.assertEqual(new(), 1)\n", encoding="utf-8")
     ok, reason = final_check(case, folder)
-    assert ok is False and "decken den Fehler nicht ab" in reason
+    assert ok is False and "do not cover the bug" in reason

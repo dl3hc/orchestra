@@ -1,1 +1,0 @@
-"""Paket `bestellung`: Bestellungen berechnen (alle Beträge in ganzen Cent)."""

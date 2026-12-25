@@ -1,28 +1,28 @@
-# Auftrag: Falsche Beträge im Paket `bestellung` beheben
+# Task: Fix wrong amounts in the `order` package
 
-Das Paket `bestellung` rechnet Beträge von Bestellungen aus; alle Beträge
-sind ganze Cent. Die vorhandenen Tests sind grün, aber ein Betrag wird
-falsch ausgewiesen:
+The `order` package computes amounts of orders; all amounts
+are whole cents. The existing tests are green, but one amount is
+reported wrong:
 
-**Symptom:** Eine Bestellung mit genau 100 Schrauben (1,50 € Stück) soll
-10 % Mengenrabatt erhalten. Die Rabattregeln des Shops lauten:
+**Symptom:** An order with exactly 100 screws (1.50 € each) should
+receive a 10 % quantity discount. The shop's discount rules are:
 
-- ab 100 Stück: 10 %
-- ab 500 Stück: 25 %
-- ab 1000 Stück: 40 %
+- from 100 pieces: 10 %
+- from 500 pieces: 25 %
+- from 1000 pieces: 40 %
 
-Erwartete Rechnung für 100 Schrauben: netto 15000 Cent, Rabatt 1500 Cent,
-Umsatzsteuer 19 % auf 13500 Cent = 2565 Cent, brutto **16065 Cent**.
-Tatsächlich wird kein Rabatt gewährt: Umsatzsteuer 2850 Cent, brutto
-**17850 Cent**.
+Expected invoice for 100 screws: net 15000 cents, discount 1500 cents,
+value-added tax 19 % on 13500 cents = 2565 cents, gross **16065 cents**.
+In fact no discount is granted: value-added tax 2850 cents, gross
+**17850 cents**.
 
-## Aufgabe
+## Task
 
-1. Finde die Ursache der falschen Beträge und behebe sie. Öffentliche API
-   (Funktionsnamen, Parameter, Rückgaben) und Paketstruktur bleiben unverändert.
-2. Ergänze Tests, die den Fehler abdecken: Tests, die mit dem ursprünglichen
-   Code fehlschlagen und mit dem behobenen Code bestehen.
+1. Find the cause of the wrong amounts and fix it. The public API
+   (function names, parameters, return values) and package structure stay unchanged.
+2. Add tests that cover the bug: tests that fail with the original
+   code and pass with the fixed code.
 
-## Abnahme
+## Acceptance
 
-`python3 -m unittest discover` ist grün. Ändere sonst nichts am Paket.
+`python3 -m unittest discover` is green. Change nothing else in the package.
