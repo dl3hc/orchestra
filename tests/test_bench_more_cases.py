@@ -157,7 +157,7 @@ def test_bug_without_test_wrong_solution_only_symptom_fixed(cases, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Aufgabe 2: multi-file-feature
+# Task 2: multi-file-feature
 # ---------------------------------------------------------------------------
 
 def test_multi_file_feature_fields(cases):
