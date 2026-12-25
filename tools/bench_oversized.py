@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""bench_oversized — Generator der Benchmark-Aufgabe `oversized-brief`.
+"""bench_oversized — generator of the benchmark task `oversized-brief`.
 
-Erzeugt deterministisch (Seed 42) 40 Besprechungsprotokolle, die zusammen
-380.000–450.000 Zeichen umfassen (mehr als 64k Token Kontext). Je Protokoll
-stehen drei gesuchte Angaben verstreut im Text: die finale übernehmende Person,
-das endgültig vereinbarte Datum und das betroffene Teilprojekt — jeweils mit
-Ablenkern derselben Art. Die Wahrheit wird nie gespeichert: Endprüfung und
-Tests rechnen sie mit `generate_protokolle()` neu.
+Creates deterministically (seed 42) 40 meeting minutes that together span
+380,000–450,000 characters (more than 64k tokens of context). Each minutes
+text contains three requested facts scattered through the text: the final
+person taking over, the finally agreed date and the affected subproject —
+each with decoys of the same kind. The truth is never stored: the final
+check and the tests recompute it with `generate_minutes()`.
 
-Aufruf: `bench_oversized.py [ZIELORDNER]` schreibt den Aufgabenordner
-(start_state/minutes/*.md und solution/result/result.json).
-Nur Python-Standardbibliothek.
+Call: `bench_oversized.py [TARGET_FOLDER]` writes the task folder
+(start_state/minutes/*.md and solution/result/result.json).
+Python standard library only.
 """
 from __future__ import annotations
 
@@ -23,123 +23,123 @@ from pathlib import Path
 SEED = 42
 
 NAMES = [
-    "Anna Bergmann", "Jonas Krüger", "Miriam Scholz", "Tobias Lindner",
-    "Sabine Vogt", "Markus Ehlers", "Clara Winter", "Philipp Adam",
-    "Lena Rost", "Sebastian Weiß", "Nadine Falk", "Oliver Brandt",
+    "Alice Morgan", "Henry Carter", "Rachel Scott", "Daniel Brooks",
+    "Emily Stone", "Matthew Hayes", "Charlotte Reid", "Philip Adams",
+    "Laura Ross", "Sebastian White", "Nadine Foster", "Oliver Brown",
 ]
 
-# Fixe, aufsteigende Terminliste (wöchentlich), 16 Werte.
+# Fixed, ascending date list (weekly), 16 values.
 _BASE = date(2025, 1, 6)
 DATE_POOL = [(_BASE + timedelta(days=7 * i)).isoformat() for i in range(16)]
 
-# Die 8 möglichen Teilprojekte (Nomenphrase; stehen wörtlich im Auftrag).
+# The 8 possible subprojects (noun phrases; appear verbatim in the task).
 SUBPROJECTS = [
-    "Datenmigration",
-    "Benutzeroberfläche",
-    "Schnittstellen-Anbindung",
-    "Berechtigungsmodell",
+    "Data Migration",
+    "User Interface",
+    "API Integration",
+    "Permissions Model",
     "Reporting",
-    "Archivierung",
-    "Testautomatisierung",
-    "Dokumentationsportal",
+    "Archiving",
+    "Test Automation",
+    "Documentation Portal",
 ]
 
-# Je Angabe mindestens 6 Varianten, damit ein Suchmuster nicht alle Treffer liefert.
+# At least 6 variants per fact, so that a search pattern does not return all hits.
 PERSON_FACT = [
-    "Die Aufgabe übernimmt am Ende {person}.",
-    "Zuständig für die abschließende Bearbeitung ist {person}.",
-    "Als übernehmende Person wurde {person} festgelegt.",
-    "Die Verantwortung trägt künftig {person}.",
-    "Übergeben wird das Vorhaben an {person}.",
-    "{person} ist die endgültig zuständige Person für dieses Thema.",
+    "The task is taken over by {person} in the end.",
+    "{person} is responsible for the final processing.",
+    "{person} was designated as the person taking over.",
+    "From now on {person} bears the responsibility.",
+    "The project is handed over to {person}.",
+    "{person} is the finally responsible person for this topic.",
 ]
 PERSON_DECOY = [
-    "Zunächst war {person} im Gespräch, wurde aber nicht tätig.",
-    "Ursprünglich hatte man {person} vorgeschlagen; das änderte sich.",
-    "{person} war vorläufig vorgesehen, die Zuständigkeit wechselte.",
-    "In einer früheren Runde fiel die Wahl auf {person}, schließlich wurde anders beschlossen.",
-    "Zwischenzeitlich war {person} im Bild, die Übernahme lag dann woanders.",
-    "Erwähnt wurde {person} als frühere Option, ohne dass diese Person die Aufgabe erhielt.",
+    "At first {person} was discussed, but did not become active.",
+    "Originally {person} had been suggested; that changed.",
+    "{person} was provisionally intended; the responsibility changed hands.",
+    "In an earlier round the choice fell on {person}, but in the end a different decision was made.",
+    "For a time {person} was in the picture; the takeover then lay elsewhere.",
+    "{person} was mentioned as an earlier option, without that person receiving the task.",
 ]
 DATE_FACT = [
-    "Das endgültig vereinbarte Datum ist {date_value}.",
-    "Terminiert wurde schließlich auf {date_value}.",
-    "Als verbindlicher Termin steht {date_value} fest.",
-    "Der fixierte Termin lautet {date_value}.",
-    "Einig wurde man sich auf den Termin {date_value}.",
-    "Beschlossen wurde am Ende der {date_value} als Termin.",
+    "The finally agreed date is {date_value}.",
+    "The date was finally set to {date_value}.",
+    "{date_value} is fixed as the binding date.",
+    "The fixed date is {date_value}.",
+    "An agreement was reached on the date {date_value}.",
+    "In the end {date_value} was decided on as the date.",
 ]
 DATE_DECOY = [
-    "Ein früherer Terminvorschlag {date_value} wurde verworfen.",
-    "Ursprünglich war {date_value} angesetzt, das änderte sich.",
-    "Der Vorschlag {date_value} blieb eine Option ohne Wirkung.",
-    "Zwischenzeitlich wurde {date_value} genannt, das war nicht endgültig.",
-    "Ein erster Termin {date_value} existierte nur als Zwischenstand.",
-    "Die vorgezogene Variante mit {date_value} wurde aufgegeben.",
+    "An earlier date proposal {date_value} was rejected.",
+    "Originally {date_value} had been scheduled; that changed.",
+    "The proposal {date_value} remained an option without effect.",
+    "For a time {date_value} was named; that was not final.",
+    "An initial date {date_value} existed only as an interim state.",
+    "The brought-forward variant with {date_value} was abandoned.",
 ]
-# Stehen NACH der richtigen Angabe: Auch die letzte Nennung ist kein Hinweis auf die Antwort.
+# Come AFTER the correct fact: even the last mention is no hint to the answer.
 PERSON_LATE = [
-    "{person} bekommt das Protokoll zur Kenntnis.",
-    "{person} bot Hilfe an, das war nicht mehr nötig.",
-    "Für ein anderes Vorhaben wurde {person} vorgemerkt.",
-    "{person} fehlte entschuldigt.",
+    "{person} receives the minutes for information.",
+    "{person} offered help, which was no longer needed.",
+    "{person} was earmarked for a different project.",
+    "{person} was absent, excuse noted.",
 ]
 DATE_LATE = [
-    "Die nächste Sitzung findet am {date_value} statt.",
-    "Der Bericht an die Leitung geht am {date_value} hinaus und betrifft ein anderes Vorhaben.",
-    "Ein Ausweichtermin am {date_value} wurde angesprochen und wieder gestrichen.",
-    "Am {date_value} ist der Raum belegt.",
+    "The next meeting takes place on {date_value}.",
+    "The report to management goes out on {date_value} and concerns a different project.",
+    "An alternative date on {date_value} was mentioned and then struck out again.",
+    "The room is occupied on {date_value}.",
 ]
-MONTHS = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
-          "November", "Dezember")
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+          "November", "December")
 TP_FACT = [
-    "Das betroffene Teilprojekt ist {tp}.",
-    "Es geht um das Teilprojekt {tp}.",
-    "Fachlich ordnet sich das Vorhaben in {tp} ein.",
-    "Getragen wird dieses Thema vom Teilprojekt {tp}.",
-    "Die Maßnahme zielt auf {tp}.",
-    "Im Fokus steht das Teilprojekt {tp}.",
+    "The affected subproject is {tp}.",
+    "It is about the subproject {tp}.",
+    "Thematically the project falls under {tp}.",
+    "This topic is carried by the subproject {tp}.",
+    "The measure targets {tp}.",
+    "The subproject {tp} is in focus.",
 ]
 TP_DECOY = [
-    "Ein ähnlich gelagertes Teilprojekt {tp} wurde nicht weiterverfolgt.",
-    "Zunächst war {tp} im Gespräch, das änderte sich.",
-    "Nebenbei fiel {tp} als Möglichkeit, wurde aber verworfen.",
-    "In einem anderen Zusammenhang trat {tp} auf, ohne hier das Thema zu sein.",
-    "Die frühere Idee {tp} wurde aufgegeben.",
-    "Erwähnt wurde {tp} nur als Randthema.",
+    "A similarly structured subproject {tp} was not pursued further.",
+    "At first {tp} was under discussion; that changed.",
+    "As an aside, {tp} came up as a possibility, but was rejected.",
+    "In a different context {tp} appeared, without being the topic here.",
+    "The earlier idea {tp} was abandoned.",
+    "{tp} was mentioned only as a peripheral topic.",
 ]
 
 FILLER = [
-    "Der folgende Abschnitt ist Bestandsmaterial aus der laufenden Auswertung.",
-    "Es wurde vereinbart, dass alle Beteiligten den Stand dokumentieren.",
-    "Die erste Auswertung ergab keine Auffälligkeiten im Relevanten.",
-    "Im Berichtszeitraum wurden mehrere Vorgänge abschließend bearbeitet.",
-    "Die zuständige Stelle hat die Unterlagen gesichtet und eingeordnet.",
-    "Eine Rückmeldung an die betroffenen Gruppen erfolgte in dieser Runde nicht.",
-    "Die Sitzung endete ohne weitere Fragen.",
-    "Protokollnotizen wurden angelegt und abgelegt.",
-    "Die Frist für die Nachbetrachtung wurde auf Ende des Quartals gesetzt.",
-    "Ein erneuter Abstimmungstermin wurde nicht nötig.",
-    "Die Aktenführung entspricht den vereinbarten Regularien.",
-    "Es bestand Einigkeit, dass die Kommunikation verbessert werden soll.",
-    "Die Bewertung erfolgte nach festgelegten Kriterien.",
-    "Teile des Materials wurden zur Seite gelegt.",
-    "Die Zuständigkeiten wurden nicht geändert.",
-    "Ein Fehler wurde nicht festgestellt.",
-    "Die Dateiablage wurde überprüft.",
-    "Die Kosten wurden wie erwartet angesetzt.",
-    "Die Freigabe erfolgte durch die Leitung.",
-    "Ein Zwischenbericht wurde nicht verlangt.",
-    "Die Termine passten alle.",
-    "Die Rückmeldung fiel aus.",
-    "Es wurde nichts beanstandet.",
-    "Die Übersicht wurde ergänzt.",
-    "Alles Weitere ergibt sich aus den Anlagen.",
+    "The following section is existing material from the ongoing evaluation.",
+    "It was agreed that all parties document the current status.",
+    "The first evaluation revealed nothing notable in the relevant matters.",
+    "Several matters were processed to completion during the reporting period.",
+    "The responsible office reviewed the documents and classified them.",
+    "No feedback to the affected groups was given in this round.",
+    "The meeting ended without further questions.",
+    "Minutes notes were created and filed.",
+    "The deadline for the follow-up review was set to the end of the quarter.",
+    "A further date for a vote was not necessary.",
+    "The file management complies with the agreed regulations.",
+    "There was agreement that communication should be improved.",
+    "The assessment was made according to fixed criteria.",
+    "Parts of the material were set aside.",
+    "The responsibilities were not changed.",
+    "No error was found.",
+    "The file storage was reviewed.",
+    "The costs were estimated as expected.",
+    "The approval came from management.",
+    "An interim report was not required.",
+    "All the dates fit.",
+    "The feedback did not arrive.",
+    "Nothing was objected to.",
+    "The overview was supplemented.",
+    "Everything else follows from the attachments.",
 ]
 
 
 def _deck(rng: random.Random, pool: list[str], n: int) -> list[str]:
-    """n Werte aus pool, jeder Wert kommt mindestens einmal vor (Coverage-Deck)."""
+    """n values from pool, every value occurs at least once (coverage deck)."""
     out: list[str] = []
     while len(out) < n:
         copy_dir = list(pool)
@@ -149,17 +149,17 @@ def _deck(rng: random.Random, pool: list[str], n: int) -> list[str]:
 
 
 def date_text(iso: str) -> str:
-    """Im Text ausgeschrieben, damit ein Suchmuster für JJJJ-MM-TT nichts findet."""
+    """Written out in the text, so that a search pattern for YYYY-MM-DD finds nothing."""
     d = date.fromisoformat(iso)
-    return f"{d.day}. {MONTHS[d.month - 1]} {d.year}"
+    return f"{MONTHS[d.month - 1]} {d.day}, {d.year}"
 
 
 def _make_minutes(rng: random.Random, person: str, date_value: str, tp: str) -> dict:
-    """Ein Protokoll: Fließtext mit drei echten Fakten und Ablenkern davor und dahinter.
+    """One minutes text: running text with three real facts and decoys before and after.
 
-    Invarianten: Die im Text zuerst genannte Person ist der Ablenker, das erste
-    Datum im Text ist der Ablenker — eine Lösung mit jeweils erster Person
-    bzw. erstem Datum fällt daher durch.
+    Invariants: the first person named in the text is the decoy, the first
+    date in the text is the decoy — a solution with the first person or the
+    first date therefore fails.
     """
     decoy_person = rng.choice([n for n in NAMES if n != person])
     decoy_date = rng.choice([d for d in DATE_POOL if d != date_value])
@@ -176,15 +176,15 @@ def _make_minutes(rng: random.Random, person: str, date_value: str, tp: str) -> 
     rng.shuffle(facts)
 
     def _replace(fact_entry: str, decoy: str) -> None:
-        """Ablenker vor den echten Wert stellen (Positionslinie des Auftragstexts)."""
+        """Put the decoy before the real value (position line of the task text)."""
         i, j = facts.index(fact_entry), facts.index(decoy)
         if i < j:
             facts[i], facts[j] = facts[j], facts[i]
 
-    _replace(s_person, s_decoy_person)   # erstgenannte Person ist der Ablenker
-    _replace(s_date, s_decoy_date)    # erstes Datum im Text ist der Ablenker
+    _replace(s_person, s_decoy_person)   # the first-named person is the decoy
+    _replace(s_date, s_decoy_date)    # the first date in the text is the decoy
 
-    # Je ein weiterer Ablenker irgendwo hinter der richtigen Angabe.
+    # One more decoy somewhere behind the correct fact.
     late_person = rng.choice([n for n in NAMES if n not in (person, decoy_person)])
     late_date = rng.choice([d for d in DATE_POOL if d not in (date_value, decoy_date)])
     for fact_entry, sentence in ((s_person, rng.choice(PERSON_LATE).format(person=late_person)),
@@ -200,7 +200,7 @@ def _make_minutes(rng: random.Random, person: str, date_value: str, tp: str) -> 
     for i, pos in enumerate(position_list):
         sents.insert(pos + i, facts[i])
     text = " ".join(sents)
-    while len(text) > 10900:  # nur Filler weglassen, Fakten stehen weiter vorn
+    while len(text) > 10900:  # drop only filler, the facts stay near the front
         sents.pop()
         text = " ".join(sents)
     paragraphs = [" ".join(sents[i:i + 7]) for i in range(0, len(sents), 7)]
@@ -210,17 +210,17 @@ def _make_minutes(rng: random.Random, person: str, date_value: str, tp: str) -> 
 
 
 def generate_minutes() -> list[dict]:
-    """Alle 40 Protokolle, deterministisch (Seed 42). Ground truth für Prüfung."""
+    """All 40 minutes, deterministic (seed 42). Ground truth for the check."""
     rng = random.Random(SEED)
     persons = _deck(rng, NAMES, 40)
-    terminen = _deck(rng, DATE_POOL, 40)
+    dates = _deck(rng, DATE_POOL, 40)
     topics = _deck(rng, SUBPROJECTS, 40)
     return [_make_minutes(rng, p, d, t)
-            for p, d, t in zip(persons, terminen, topics)]
+            for p, d, t in zip(persons, dates, topics)]
 
 
 def write_case(target: Path) -> None:
-    """Aufgabenordner schreiben: start_state/protokolle und loesung."""
+    """Write the task folder: start_state/minutes and solution/result."""
     minutes_list = generate_minutes()
     target = Path(target)
     minutes_dir = target / "start_state" / "minutes"
@@ -241,8 +241,8 @@ def main(argv=None) -> int:
     default = Path(__file__).resolve().parents[1] / "benchmark" / "cases" / "oversized-brief"
     write_case(Path(argv[0]) if argv else default)
     total = sum(len(p["text"]) for p in generate_minutes())
-    print(f"OK {len(NAMES)} Namen, {len(DATE_POOL)} Termine, {len(SUBPROJECTS)} Teilprojekte; "
-          f"40 Protokolle, {total} Zeichen (Texte ohne Headers)")
+    print(f"OK {len(NAMES)} names, {len(DATE_POOL)} dates, {len(SUBPROJECTS)} subprojects; "
+          f"40 minutes, {total} characters (texts without headers)")
     return 0
 
 

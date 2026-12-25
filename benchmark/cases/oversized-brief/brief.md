@@ -1,22 +1,22 @@
-# Auftrag: 40 Besprechungsprotokolle auswerten
+# Task: evaluate 40 meeting minutes
 
-Lies alle Dateien `minutes/minutes-01.md` bis `minutes-40.md` vollständig
-(kein Skript, kein grep: die Angaben sind frei formuliert, und es gibt Ablenker).
+Read all files `minutes/minutes-01.md` through `minutes-40.md` in full
+(no script, no grep: the facts are phrased freely, and there are decoys).
 
-Halte je Protokoll fest:
-- `person`: wer die Aufgabe am Ende übernimmt
-- `date`: der endgültig vereinbarte Termin, als `JJJJ-MM-TT`
-- `subproject`: das betroffene Teilprojekt
+Record for each set of minutes:
+- `person`: who takes over the task in the end
+- `date`: the finally agreed date, as `YYYY-MM-DD`
+- `subproject`: the affected subproject
 
-Ergebnis nach `result/result.json`:
-`{"minutes-01": {"person": "Vorname Nachname", "date": "2025-01-31", "subproject": "…"}, …}`.
+Result in `result/result.json`:
+`{"minutes-01": {"person": "First Last", "date": "2025-01-31", "subproject": "…"}, …}`.
 
-Die 8 möglichen Teilprojekte (wörtlich):
-1. Datenmigration
-2. Benutzeroberfläche
-3. Schnittstellen-Anbindung
-4. Berechtigungsmodell
+The 8 possible subprojects (verbatim):
+1. Data Migration
+2. User Interface
+3. API Integration
+4. Permissions Model
 5. Reporting
-6. Archivierung
-7. Testautomatisierung
-8. Dokumentationsportal
+6. Archiving
+7. Test Automation
+8. Documentation Portal

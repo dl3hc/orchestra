@@ -1,4 +1,4 @@
-"""Tests für die Benchmark-Aufgabe `oversized-brief` und ihren Generator."""
+"""Tests for the benchmark task `oversized-brief` and its generator."""
 import json
 import re
 import sys
