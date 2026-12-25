@@ -58,6 +58,7 @@ DESCRIPTION = {
     "workers.max_compactions": "maximum number of compactions per worker",
     "workers.timeout_minutes": "time limit per worker in minutes",
     "workers.max_tokens_per_run": "tokens a worker run may use before it is ended (0 = no limit); meant for paid models",
+    "workers.max_per_team": "maximum number of workers of one team (orchestra team run)",
     "workers.harness": "program that runs the workers",
     "workers.roles.coder.model": "model of the coder role; without an entry it inherits workers.model",
     "workers.roles.worker.model": "model of the worker role; without an entry it inherits workers.model",

@@ -17,6 +17,7 @@ Keys (flattened with dots) and defaults:
     workers.max_compactions   = 3
     workers.timeout_minutes   = 60
     workers.max_tokens_per_run = 0       (0 = no limit; ends a run that has used more, meant for paid models)
+    workers.max_per_team      = 30      (workers of one team after expanding for_each)
     workers.harness           = "opencode"     (program that runs the workers)
     workers.roles.<coder|worker|researcher>.model   (only deviations; otherwise like workers.model)
     services.ollama           = "http://127.0.0.1:11434"
@@ -107,6 +108,7 @@ SCHEMA = {
     "workers.max_compactions": Key("number", 3, min=0),
     "workers.timeout_minutes": Key("number", 60, min=1),
     "workers.max_tokens_per_run": Key("number", 0, min=0),
+    "workers.max_per_team": Key("number", 30, min=1),
     "workers.harness": Key("choice", "opencode", allowed_names=("opencode",)),
     "workers.roles.coder.model": Key("text", None),
     "workers.roles.worker.model": Key("text", None),

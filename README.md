@@ -18,9 +18,10 @@ Everything is visible, you can take over at any time, and it survives SSH discon
 | Role | Who | Tasks |
 |---|---|---|
 | **Master** | Claude (Frontier) | planning, architecture and design, heavy reasoning, **review and approval of every worker result**, writing memory |
-| `coder` | OpenCode + qwen4_64k | clearly specified code tasks, including tests |
-| `researcher` | OpenCode + qwen4_64k | online research with sources |
-| `worker` | OpenCode + qwen4_64k | simpler tasks (analysis, docs, scripts) |
+| `read` | OpenCode + local model | analysis of code, logs and documents, changes nothing |
+| `research` (`researcher`) | OpenCode + local model | online research with sources |
+| `write` (`worker`) | OpenCode + local model | simpler tasks (docs, scripts, changes) |
+| `coder` | OpenCode + local model | clearly specified code tasks, including tests |
 
 ## Quick start
 ```bash
@@ -255,6 +256,32 @@ orchestra memory set <url|none>      # change the memory everywhere
 
 Orchestra never switches from a local to a cloud model on its own. `orchestra config check` reports broken
 references, readable key files, and compaction values that cannot work.
+
+### Teams
+For one goal the master can describe several workers in a file. The program checks it without a model and then runs it:
+
+```json
+{"name": "config", "goal": "All modules load settings through the new module.",
+ "workers": [
+   {"name": "explore", "profile": "read", "brief": "Find all modules that load settings, with their test file.",
+    "result": "places.json", "fields": {"file": "text", "test": "text"}, "check": "python3 -m json.tool {result}"},
+   {"name": "convert", "profile": "write", "for_each": "explore", "brief": "Convert {item.file} to the new module.",
+    "check": "python3 -m pytest -q {item.test}"},
+   {"name": "review", "profile": "read", "after": ["convert"], "brief": "Look for changed behavior.",
+    "result": "findings.md", "check": "test -s {result}"}]}
+```
+
+```bash
+orchestra team check team.json            # names every mistake by field: profiles, circles, missing checks, …
+orchestra team run team.json              # one report at the end; --continue keeps finished, unchanged workers
+orchestra scout t1 "Where is … decided?"  # explore read-only; every file:line in the answer is checked
+orchestra scout --project                 # .orchestra/overview.md, read by every later worker of the project
+orchestra split t1                        # propose two to four parts for a task that was too large; --start runs them
+```
+
+`for_each` starts one worker per element of a checked result list. Values only reach a check command if they are plain
+names; anything with a shell meaning stops the team. Workers that write run one after the other. At most 30 workers
+(`workers.max_per_team`). Whether teams beat single tasks has not been measured yet, so they are an option, not the default.
 
 ### config.toml: example
 `orchestra init` creates `~/.config/orchestra/config.toml` (at most five questions, each with a suggestion;

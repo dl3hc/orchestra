@@ -17,6 +17,11 @@
 #                                   same project (starts only if all of them are DONE).
 #                                   Exit: 0 DONE, 1 FAILED, 2 BLOCKED, 3 acceptance failed,
 #                                   4 timeout, 5 cancelled, 6 skipped (--after: predecessor not DONE)
+#   orchestra team check|run <team.json> [--continue]
+#                                   several workers for one goal (format: tools/team.py); check uses no model
+#   orchestra scout <task> <brief|@file>   explore code read-only: files, interfaces, risks, suggested split
+#   orchestra scout --project       write .orchestra/overview.md, which every later worker reads first
+#   orchestra split <task> [--start]   split a task that was too large into two to four workers
 #   orchestra wait <task> [timeout_s]   wait until the worker is done, blocked or crashed
 #   orchestra watch <task>          follow the output of a worker live (also without a Herdr pane)
 #   orchestra status                one sentence per task: waiting, running (since when) or result
@@ -90,6 +95,7 @@ case "$cmd" in
     cwd="$PWD"
     [ "${1:-}" = "--cwd" ] && cwd="$2"
     [[ "$task" =~ ^[a-z0-9][a-z0-9_-]{0,40}$ ]] || die "task name: only a-z 0-9 _ - (max 41 characters)"
+    [[ "$role" =~ ^[a-z]+$ ]] || die "unknown profile: $role"      # becomes part of a shell command below
     config get workers.model >/dev/null || die "configuration is invalid (orchestra config check)"
     dir="$cwd/.orchestra/$task"; mkdir -p "$dir"
     if [[ "$brief" == @* ]]; then cp "${brief#@}" "$dir/task.md"; else printf '%s\n' "$brief" > "$dir/task.md"; fi
@@ -191,6 +197,14 @@ case "$cmd" in
 
   config)
     exec python3 "$repo/tools/orch_config.py" "$@"
+    ;;
+
+  team)
+    exec python3 "$repo/tools/team.py" "$@"
+    ;;
+
+  scout|split)
+    exec python3 "$repo/tools/team.py" "$cmd" "$@"
     ;;
 
   model)

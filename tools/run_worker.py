@@ -104,9 +104,9 @@ def main(argv):
 
     def final_step(status, reason, *values):
         """Write stats.json and the `end` event; values as in write_stats from duration_s on."""
-        stats = write_stats(dir_, *values, model=model.id, billed_tokens=usage.billed_tokens)
+        stats = write_stats(dir_, *values, model=model.id, billed_tokens=usage.billed_tokens, reason=reason)
         run_log.append(state_dir, dict(
-            run_log.event(run_id, "end", task), status=status, reason=reason, **stats))
+            run_log.event(run_id, "end", task), status=status, **stats))
 
     usage = harness.Usage(0, None, None, None)
     proc = None

@@ -214,7 +214,7 @@ def start_worker(orchestra_bin, role, task, brief_path, project, attempt=1, outp
         [orchestra_bin, "worker", role, task, f"@{brief_path}"],
         cwd=project, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         start_new_session=True, env=dict(os.environ, ORCHESTRA_ATTEMPT=str(attempt), ORCHESTRA_OUTPUT=output or "",
-                 ORCHESTRA_MODEL=model or ""),
+                 ORCHESTRA_MODEL=model or "", ORCHESTRA_ROLE=role),
     )
 
 
@@ -564,10 +564,12 @@ def fetch_project_slot(project, provider=None):
 
 
 def others_active(project, task, since):
-    """Other tasks of this project that ran at the same time or ended after `since` (seconds)."""
+    """Other tasks of this project that may write and ran at the same time or ended after `since` (seconds)."""
     base, found = os.path.join(project, ".orchestra"), []
     for name in sorted(os.listdir(base)) if os.path.isdir(base) else []:
         run = read_run_json(run_json_path(project, name)) if name != task else None
+        if run and run_log.run_info(os.path.join(base, name)).get("role") in models.READ_ONLY:
+            continue
         if run and ((run.get("status") == "running" and pid_alive(run.get("pid")))
                     or (run.get("status") not in ("waiting", "running", "SKIPPED") and (run.get("worker_time") or 0) >= since)):
             found.append(name)
@@ -736,6 +738,9 @@ def main(argv):
                 status="SKIPPED", pid=os.getpid(), worker_time=time.time(),
                 predecessor=predecessor, reason=reason))
             return 6
+
+    with open(os.path.join(dir_, "call.json"), "w", encoding="utf-8") as fh:     # for `orchestra split`
+        json.dump({"role": role, "check": check_cmd, "output": output, "model": model_reference}, fh, ensure_ascii=False)
 
     if output:   # the required file belongs to the acceptance: if missing, the worker fixes it
         file = shlex.quote(output)
