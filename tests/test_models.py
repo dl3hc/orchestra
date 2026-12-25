@@ -363,3 +363,38 @@ def test_no_memory_removes_hooks(tmp_path):
         return target.read_text()
     assert "orchestra-memory" in merge("http://x")
     assert "orchestra-memory" not in merge("none")
+
+
+# --- short names and migration ---------------------------------------------------------
+
+def test_short_names_follow_their_profile(load, key):
+    base = CLOUD.format(key=key).replace('read = "big"', 'write = "big"')
+    c = load(base)
+    assert {p: models.for_profile(c, p).key for p in ("write", "worker", "coder", "read", "research")} == {
+        "write": "big", "worker": "big", "coder": "big", "read": "", "research": ""}
+    c = load(base + '[workers.roles.coder]\nmodel = "ollama/qwen4_64k:latest"\n')      # an own entry wins, also the default
+    assert models.for_profile(c, "coder").provider.name == "ollama"
+    assert models.for_profile(c, "worker").key == "big"
+
+
+def test_migrate_keeps_the_meaning(tmp_path):
+    path = tmp_path / "c.toml"
+    old = '# mine\n[workers]\nmodel = "ollama/a:1"\ncontext = 32768\n[workers.roles.researcher]\nmodel = "ollama/A_1"\n'
+    path.write_text(old)
+    env = {"ORCHESTRA_CONFIG": str(path), "ORCHESTRA_ENV": str(tmp_path / "x")}
+    before = orch_config.load_config(env=env)
+    assert "added" in models.migrate(env)
+    after = orch_config.load_config(env=env)
+    assert not after.errors and len(after.sections["models"]) == 2
+    assert rendered(before) == rendered(after)
+    for profile in models.PROFILES:
+        assert models.for_profile(before, profile).id == models.for_profile(after, profile).id
+    assert "# mine" in path.read_text() and (tmp_path / "c.toml.bak-1").read_text() == old
+    assert "Nothing to do" in models.migrate(env)
+
+
+def test_report_names_a_memory_outage(project):
+    config = project.home / "config.toml"
+    config.write_text(config.read_text().replace('memory = "none"', 'memory = "http://127.0.0.1:9/mcp"'))
+    r, _ = project("write", "t1", "brief")
+    assert r.returncode == 0 and "Memory not reachable" in r.stdout

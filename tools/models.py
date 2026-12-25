@@ -38,6 +38,7 @@ SECTIONS = ("providers", "models", "profiles")
 # profile → OpenCode agent. The former roles stay valid as short names.
 PROFILES = {"read": "read", "research": "researcher", "write": "worker",
             "coder": "coder", "worker": "worker", "researcher": "researcher"}
+SAME_AS = {"worker": "write", "coder": "write", "researcher": "research", "write": "worker", "research": "researcher"}
 READ_ONLY = ("read", "research")     # must not change anything outside .orchestra/
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 OUTPUT = 16384          # default per answer, with a small context a quarter of it
@@ -190,14 +191,16 @@ def resolve(config, reference):
 
 
 def reference_for(config, profile):
-    """Model reference of a profile: [profiles], then workers.roles.<name>.model, then workers.model."""
-    profiles = config.sections["profiles"]
-    agent = PROFILES.get(profile, profile)
-    for name in (profile, agent):
-        if name in profiles:
-            return profiles[name]
-    role = f"workers.roles.{agent}.model"
-    return config.values.get(role) or config.values["workers.model"]
+    """Model reference of a profile: its entry in [profiles], its own workers.roles.<name>.model, the entry of the
+    profile it is a short name for, then workers.model."""
+    profiles, default = config.sections["profiles"], config.values["workers.model"]
+    if profile in profiles:
+        return profiles[profile]
+    role = f"workers.roles.{PROFILES.get(profile, profile)}.model"
+    own = config.values.get(role)
+    if own and (own != default or not config.origin.get(role, "").startswith("inherited")):
+        return own
+    return profiles.get(SAME_AS.get(profile), default)
 
 
 def for_profile(config, profile, override=None):
@@ -359,6 +362,48 @@ def update_user_config(section, key, value, env=None):
     if errors:
         raise ModelError("; ".join(errors))
     return setup_config.write_config(path, new)
+
+
+def migrate(env=None):
+    """Write the models of the old form (workers.model, workers.context, workers.roles.*) as [models] and [profiles].
+
+    The resolved models stay the same, that is checked before anything is written. Returns text for the user."""
+    import orch_config
+    import setup_config
+    env = dict(os.environ if env is None else env)
+    path, config = orch_config.user_config_path(env), orch_config.load_config(env=env)
+    if config.errors:
+        raise ModelError("; ".join(m["text"] for m in config.errors))
+    if config.sections["models"] or config.sections["profiles"]:
+        return "Nothing to do: [models] or [profiles] already exist."
+    old = {p: for_profile(config, p) for p in PROFILES}
+    names, text = {}, ""
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    for m in all_models(config):
+        name = base = re.sub(r"[^a-z0-9_-]+", "-", m.name.lower()).strip("-_")[:36] or "model"
+        while name in names.values():
+            name = f"{base}-{len(names) + 1}"
+        names[m.id] = name
+        for key, value in (("compaction_keep", m.keep), ("compaction_buffer", m.buffer), ("output", m.output),
+                           ("context", m.context), ("name", m.name), ("provider", m.provider.name)):
+            text = set_value(text, f"models.{name}", key, value)
+    for profile in ("coder", "research", "write", "read"):
+        text = set_value(text, "profiles", profile, names[old[profile].id])
+    trial = path + ".trial"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        with open(trial, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        new = orch_config.load_config(env=dict(env, ORCHESTRA_CONFIG=trial))
+        same = not new.errors and all(dataclasses.replace(for_profile(new, p), key="") == m for p, m in old.items())
+    finally:
+        os.unlink(trial)
+    if not same:
+        raise ModelError("the new form would not mean the same; nothing changed")
+    backup = setup_config.write_config(path, text)
+    return f"{path}: [models] and [profiles] added." + (f" Previous version: {backup}" if backup else "")
 
 
 def _list(config):

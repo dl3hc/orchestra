@@ -26,7 +26,8 @@
 #   orchestra watch <task>          follow the output of a worker live (also without a Herdr pane)
 #   orchestra status                one sentence per task: waiting, running (since when) or result
 #   orchestra init [--yes] [--profil klein|mittel|groß]  create the settings with a few questions
-#   orchestra config [show|check|apply]  show settings with their origin, check them, apply them to the OpenCode configuration
+#   orchestra config [show|check|apply|migrate]  show settings with their origin, check them, apply them to the OpenCode configuration,
+#                                   write older model settings in the new form
 #   orchestra model [list | test <model> | use <profile> <model>]
 #                                   models with provider and profile; test checks server and tool use with a real call
 #   orchestra memory [test | set <url|none>]  check the long-term memory (read-only) or change its address everywhere

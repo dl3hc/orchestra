@@ -254,6 +254,10 @@ orchestra memory test                # connection, tools, search; writes nothing
 orchestra memory set <url|none>      # change the memory everywhere
 ```
 
+`worker` and `coder` follow `write`, `researcher` follows `research`, unless they have their own entry. The older form
+(`workers.model`, `workers.context`, `workers.roles.*.model`) keeps working; `orchestra config migrate` writes it as
+`[models]` and `[profiles]` and keeps a backup.
+
 Orchestra never switches from a local to a cloud model on its own. `orchestra config check` reports broken
 references, readable key files, and compaction values that cannot work.
 

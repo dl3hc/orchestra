@@ -46,6 +46,7 @@ import tempfile
 import threading
 import time
 
+import memory_service
 import models
 import orch_config
 import run_log
@@ -905,7 +906,8 @@ def main(argv):
         if hint:
             print(hint)
     if setting.values["services.memory"] != "none":
-        print(MEMORY_NOTE)
+        outage = memory_service.reachable(setting)
+        print(f"Memory not reachable ({outage}): the worker ran without it, nothing can be written now." if outage else MEMORY_NOTE)
 
     if status == "DONE":
         close_pane(dir_)   # after DONE close the pane (ignore errors), otherwise leave it

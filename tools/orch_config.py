@@ -608,6 +608,13 @@ def main(argv=None, env=None):
         _show_messages(orch_config)
         return 1 if (command == "check" and orch_config.errors) else 0
 
+    if command == "migrate":
+        try:
+            print(models.migrate(env))
+        except (models.ModelError, OSError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        return 0
     if command == "apply":
         orch_config = load_config(env=env)   # without project file: opencode.jsonc applies to all projects
         _show_messages(orch_config)
