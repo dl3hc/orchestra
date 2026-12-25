@@ -129,6 +129,7 @@ SCHEMA = {
     "board.max_masters": Key("number", 1, min=1),          # masters working at the same time
     "board.turn_minutes": Key("number", 180, min=1),       # longest time for one turn of a master
     "board.max_turns": Key("number", 20, min=1),           # master starts per card within 24 hours
+    "board.quota_percent": Key("number", 80, min=1),       # Claude quota used: from here on a start needs a separate OK
     "board.permission_mode": Key("choice", "auto", allowed_names=("auto", "default", "acceptEdits", "plan")),
     # Column titles of the board, in reading order.
     "board.column.ideas": Key("text", "Ideas"),

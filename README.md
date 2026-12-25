@@ -194,12 +194,18 @@ my-service = "/home/me/my-service"            # the only folders a card may name
 ```
 
 `orchestra board setup` creates missing columns, `board check` tests everything, `board run` is the bridge (one per machine), `board status`
-lists its cards. More settings: `interval`, `max_masters`, `turn_minutes`, `max_turns` (per card in 24 hours), `permission_mode`, `[board.column]`.
+lists its cards. More settings: `interval`, `max_masters`, `turn_minutes`, `max_turns` (per card in 24 hours), `quota_percent`, `permission_mode`, `[board.column]`.
 
 - **Start:** comment `ok`, `go`, `los` or `freigegeben`. If the text changes afterwards, approve again. With several projects the card needs a line
   `Projekt: <name>`.
 - **Work:** questions and results appear as comments and the card moves to "Waiting for you". Any comment of yours continues the same session,
   `stop` ends the current turn. After a finished result `ok` closes the card; a later comment opens it again.
+- **Progress:** one comment per turn, updated in place: at most five steps in plain words and the number of workers. It shrinks to one line at the end.
+- **Claude quota:** every result shows it, the comment `usage` asks for it (uses up nothing). From `quota_percent` (80) of the 5 hours or the week on,
+  or if it cannot be read, nothing starts without another `ok`. It is checked before a turn, not during it.
+- **Computer and board:** a session is worked on by one side at a time, and only you hand it over. Tell the master at the computer to run
+  `orchestra board handover`, then close it with `/exit`; your comments continue it. Back at the computer: `orchestra board take <card id>`.
+  `orchestra board attach` only shows the progress of an open session on a card.
 - **Privacy:** what a master reads goes to Anthropic, the card text included. Cards labelled `lokal` or `local` are never given to it.
 
 ## Configuration: which file for what

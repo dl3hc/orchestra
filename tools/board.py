@@ -5,7 +5,7 @@ board.url = "none" switches the board off everywhere; then nothing changes and e
 The API token lives in a file (board.key_file, mode 0600), never in the config and never in any message.
 Vikunja facts used here (tested with 2.9.1): API v1 at <url>/api/v1, header Authorization: Bearer <token>.
 
-Command line (orchestra board …): check | setup | run | status (the last two: board_service.py)
+Command line (orchestra board …): check | setup | run | status | attach | handover | take (from run on: board_service.py)
 """
 import datetime
 import html
@@ -512,10 +512,10 @@ def main(argv):
         return check(config, brief="--brief" in args[1:])
     if args[:1] == ["setup"]:
         return setup(config)
-    if args[:1] in (["run"], ["status"]):
+    if args[:1] and args[0] in ("run", "status", "attach", "handover", "take"):
         import board_service
-        return board_service.main(args[0], config)
-    print("usage: orchestra board [check | setup | run | status]", file=sys.stderr)
+        return board_service.main(args[0], config, args[1:])
+    print("usage: orchestra board [check | setup | run | status | attach | handover | take]", file=sys.stderr)
     return 2
 
 

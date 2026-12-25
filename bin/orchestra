@@ -22,6 +22,9 @@
 #   orchestra board check|setup     check board settings, connection, token and columns; setup creates missing columns
 #   orchestra board run             run the board bridge: approved cards run as masters, looked at every board.interval
 #   orchestra board status          one line per card the bridge knows: status, title, session
+#   orchestra board attach [<id>]   run by a master at the computer: show this session's progress on a card (--title "…": new card)
+#   orchestra board handover [<id>] --text-file <file|->   hand the open session over to the board; it goes on there after /exit
+#   orchestra board take <id>       continue the session of a card in this terminal
 #   orchestra scout <task> <brief|@file>   explore code read-only: files, interfaces, risks, suggested split
 #   orchestra scout --project       write .orchestra/overview.md, which every later worker reads first
 #   orchestra split <task> [--start]   split a task that was too large into two to four workers
