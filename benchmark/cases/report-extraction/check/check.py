@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Endprüfung der Aufgabe `report-extraction`.
+"""Final check of the task `report-extraction`.
 
-Aufruf: `check.py <worker-ordner>`. Prüft `result/result.json` im
-Worker-Ordner gegen die Ground Truth, die deterministisch (Seed 42) mit
-`generate_berichte()` aus tools/bench_reports.py neu gerechnet wird — die
-Lösung steht nie im Worker-Ordner. Mindestens 86 von 90 Feldern richtig. Schreibt nichts in den
-Worker-Ordner. Exit: 0 bestanden, 1 nicht bestanden.
-Nur Python-Standardbibliothek.
+Usage: `check.py <worker-folder>`. Checks `result/result.json` in the
+worker folder against the ground truth, which is recomputed deterministically (seed 42)
+with `generate_reports()` from tools/bench_reports.py — the solution is never in the
+worker folder. At least 86 of 90 fields correct. Writes nothing into the
+worker folder. Exit: 0 passed, 1 not passed.
+Python standard library only.
 """
 from __future__ import annotations
 
@@ -17,10 +17,10 @@ from pathlib import Path
 
 def main() -> int:
     if len(sys.argv) != 2:
-        print("Aufruf: check.py <worker-ordner>", file=sys.stderr)
+        print("Usage: check.py <worker-folder>", file=sys.stderr)
         return 2
     worker = Path(sys.argv[1]).resolve()
-    # Ground truth neu rechnen statt gespeichert nachschlagen. tools/ liegt vier Ebenen höher.
+    # Recompute the ground truth instead of looking it up. tools/ lies four levels up.
     sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "tools"))
     import bench_reports
     expected = {f"report-{i:02d}": b for i, b in enumerate(bench_reports.generate_reports(), start=1)}
@@ -39,9 +39,9 @@ def main() -> int:
             if str(record.get(field_name, "")).strip() == fact_entry[field_name]:
                 correct += 1
     if correct >= 86:
-        print(f"{correct}/90 Felder richtig")
+        print(f"{correct}/90 fields correct")
         return 0
-    print(f"nur {correct}/90 Felder richtig (mindestens 86)")
+    print(f"only {correct}/90 fields correct (at least 86)")
     return 1
 
 

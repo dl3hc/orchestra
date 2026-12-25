@@ -28,8 +28,8 @@ def test_every_report_has_three_facts_and_distractors():
         assert b["decoy_code"] in t
         assert b["decoy_measure"] in t
         # The old code explicitly appears as fixed in one phrasing.
-        # (asserted word stays German: the generated reports are German, bench_reports.py is out of scope)
-        assert any(b["decoy_code"] in s and "behoben" in s
+        # (asserted word matches the generator's decoy phrasings in bench_reports.py)
+        assert any(b["decoy_code"] in s and "fixed" in s
                    for s in t.split(". ") + t.split("\n\n"))
 
 
