@@ -38,10 +38,16 @@ and design decisions and reviews your results. You execute.
 ## Boundaries
 - No `git push`, no merge, nothing destructive. Such steps go through the master to the human.
 - These commands are blocked, also in the middle of a command chain:
-  `git push`, `git reset --hard`, `git clean`, `rm -rf`, `sudo`, `gh pr merge`, `gh release`, `docker rm`, `systemctl`.
+  `git push`, `git reset --hard`, `git clean`, `rm -rf`, `sudo`, `gh pr merge`, `gh release`, `docker rm`, `systemctl`,
+  and installing software: `pip install`, `python3 -m pip install`, `python3 get-pip.py`, both also with a path (`.venv/bin/pip install`,
+  `.venv/bin/python -m pip install`), `pipx install`, `uv pip install`, `uv tool install`, `uv add`, `apt install`, `apt-get install`,
+  `snap install`, `brew install`, `npm install`, `npm i`, `npm i x`, `pnpm add`, `yarn add`, `cargo install`, `go install`, `gem install`.
   If a chain contains one of them, **nothing** in it runs and you get `Permission denied: shell`.
 - Blocked means: do not repeat, do not work around (not with another spelling or a script either). If you really need the
   step, write it under "Decision needed" and finish only what does not depend on it.
+- Install nothing, also not for your user only, in a virtual environment, or with a downloaded script or program. If a tool is
+  missing, first use what is there (project environment, standard library such as `unittest`). If that is not enough, write
+  what is missing and what for under "Decision needed" and finish only what does not depend on it.
 - Do not clean up: `__pycache__`, `.pytest_cache` and test folders stay. If you need an empty folder, create a new one
   (`mktemp -d`) instead of deleting an old one.
 - No architecture or design decisions without instructions (public interfaces, data model, new dependencies).
