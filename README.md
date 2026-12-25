@@ -173,6 +173,7 @@ session ends first, it stores the last answers in `~/.local/state/orchestra/memo
 start. Other settings and hooks
 stay untouched; a backup is kept next to it as `settings.json.bak-<date>`.
 Changing rules: edit `config/claude/rules/memory/` **and** the short version in `config/claude/master.md`, then run `install.sh` again.
+Turning memory off (`install.sh --memory none`) removes the `neo4j-memory` MCP entry and the rules this repo shipped (a rule you changed yourself is kept as `*.bak-<date>`; your own files in that folder stay).
 
 A project only needs its own `CLAUDE.md` if it has **project-specific** conventions
 (build, code style); the memory rules do not belong there.
