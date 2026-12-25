@@ -1,37 +1,34 @@
-# Auftrag: Umbau — gleicher Ablauf an einer Stelle
+# Task: Refactoring — the same flow in one place
 
-Das Modul `exporte.py` bietet drei öffentliche Funktionen:
+The module `exports.py` offers three public functions:
 
-- `exportiere_kunden(kunden)`
-- `exportiere_artikel(artikel)`
-- `exportiere_bestellungen(bestellungen)`
+- `export_customers(customers)`
+- `export_articles(articles)`
+- `export_orders(orders)`
 
-Alle drei folgen demselben Ablauf: Sie gehen die Einträge durch, filtern
-nach Aktiv-Flag und Lösch-Markierung, prüfen Name, Kategorie und Wert,
-sortieren nach Kategorie und Wert und bilden daraus
-semikolongetrennte CSV-Zeilen. Dieser Ablauf steht aktuell in allen drei
-Funktionen fast wörtlich.
+All three follow the same flow: they go through the entries, filter by
+active flag and deleted mark, verify name, category and value, sort by
+category and value and build semicolon-separated CSV lines from them.
+This flow currently stands in all three functions almost verbatim.
 
-Bau das Modul so um, dass:
+Refactor the module so that:
 
-1. der gemeinsame Ablauf nur noch an **einer** Stelle steht. Wie du ihn
-   bündelst, ist deine Entscheidung — eine private Hilfsfunktion, eine
-   Klasse oder ein anderes Verfahren. Die öffentlichen Namen
-   `exportiere_kunden`, `exportiere_artikel` und
-   `exportiere_bestellungen` und ihre Signaturen bleiben wie sie sind,
-2. sich das Verhalten in **keinem Fall** ändert: gleiche Ergebnisse,
-   gleiche Fehlerfälle (einschließlich Ausnahme-Typen), die Eingabe-Liste
-   wird nicht verändert — auch in Fällen, die die vorhandenen Tests nicht
-   abdecken,
-3. kleine Unterschiede zwischen den drei Funktionen erhalten bleiben. Sie sind
-   Absicht.
+1. the common flow stands in only **one** place. How you bundle it is
+   your decision — a private helper function, a class or another
+   approach. The public names `export_customers`, `export_articles`
+   and `export_orders` and their signatures stay as they are,
+2. the behaviour changes in **no case**: same results, same error cases
+   (including exception types), the input list is not changed — also in
+   cases the existing tests do not cover,
+3. small differences between the three functions are preserved. They
+   are intentional.
 
-Strukturmaß: Jede der drei
-öffentlichen Funktionen enthält höchstens **12 Anweisungen** (Anweisungen
-im `ast`-Sinn, ohne das `def` selbst; Docstrings zählen als Anweisung,
-Kommentare nicht). Die Datei `exporte.py` enthält insgesamt höchstens
-**40 Anweisungen** (`ast`-Sinn, ganze Datei). Die Ausgangsdatei hat 26
-Anweisungen je öffentlicher Funktion und 82 insgesamt.
+Structure limit: Each of the three public functions contains at most
+**12 statements** (statements in the `ast` sense, without the `def`
+itself; docstrings count as a statement, comments do not). The file
+`exports.py` contains at most **40 statements** in total (`ast` sense,
+whole file). The starting file has 26 statements per public function
+and 82 in total.
 
-Ergänze die Tests für den Umbau; `python3 -m unittest discover` muss grün
-bleiben. Ändere sonst nichts am Modul.
+Extend the tests for the refactoring; `python3 -m unittest discover`
+must stay green. Otherwise change nothing in the module.

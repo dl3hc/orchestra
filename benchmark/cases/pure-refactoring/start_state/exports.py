@@ -1,173 +1,173 @@
-"""Exporte für Datensätze der Vereinsdatenbank.
+"""Exports for records of the club database.
 
-Die drei Exporte `exportiere_kunden`, `exportiere_artikel` und
-`exportiere_bestellungen` arbeiten nach dem gleichen Ablauf: Sie gehen
-die Einträge durch, filtern nach Aktiv-Flag und Lösch-Markierung,
-prüfen Name, Kategorie und Wert, sortieren nach Kategorie und Wert und
-bilden daraus semikolongetrennte CSV-Zeilen.
+The three exports `export_customers`, `export_articles` and
+`export_orders` follow the same flow: they go through the entries,
+filter by active flag and deleted mark, check name, category and value,
+sort by category and value and build semicolon-separated CSV lines from
+them.
 
-Jeder Eintrag ist ein Wörterbuch mit diesen Schlüsseln:
+Each entry is a dictionary with these keys:
 
-- ``name``:      Text, der in die Zeile soll;
-- ``kategorie``: Text, der die Zeile ordnet;
-- ``wert``:      Zahl (Ganzzahl oder Fließkommazahl) der Zeile;
-- ``aktiv``:     nur Einträge mit wahrem Aktiv-Flag kommen in den
-                 Export (fehlt der Schlüssel, gilt ``False``);
-- ``geloescht``: Einträge mit wahrer Lösch-Markierung bleiben außen
-                 vor (fehlt der Schlüssel, gilt ``False``).
+- ``name``:      text that goes into the line;
+- ``category``:  text that orders the line;
+- ``value``:     number (integer or float) of the line;
+- ``active``:    only entries with a true active flag come into the
+                 export (if the key is missing, ``False`` applies);
+- ``deleted``:   entries with a true deleted mark stay outside
+                 (if the key is missing, ``False`` applies).
 
-Beispiel:
+Example:
 
-    >>> daten = [{"name": "Anna", "kategorie": "Mitglied",
-    ...           "wert": 1, "aktiv": True}]
-    >>> exportiere_kunden(daten)
-    ['Anna;Mitglied;1']
+    >>> data = [{"name": "Anna", "category": "Member",
+    ...           "value": 1, "active": True}]
+    >>> export_customers(data)
+    ['Anna;Member;1']
 """
 
 
-def exportiere_kunden(kunden):
-    """Exportiert aktive Kunden als Liste von CSV-Zeilen.
+def export_customers(customers):
+    """Exports active customers as a list of CSV lines.
 
-    Der Ablauf ist der gleiche wie bei den anderen beiden Exporten:
-    filtern, prüfen, sortieren, Zeilen bilden.
+    The flow is the same as in the other two exports:
+    filter, check, sort, build lines.
 
-    Beispiel:
+    Example:
 
-    >>> exportiere_kunden([{"name": "Anna", "kategorie": "Mitglied",
-    ...                     "wert": 1, "aktiv": True}])
-    ['Anna;Mitglied;1']
+    >>> export_customers([{"name": "Anna", "category": "Member",
+    ...                     "value": 1, "active": True}])
+    ['Anna;Member;1']
     """
-    daten = []
-    for eintrag in kunden:
-        # Ohne Aktiv-Flag kommt der Eintrag nicht in den Export.
-        if not eintrag.get("aktiv", False):
+    data = []
+    for entry in customers:
+        # Without an active flag the entry does not come into the export.
+        if not entry.get("active", False):
             continue
-        # Gelöschte Einträge bleiben außen vor.
-        if eintrag.get("geloescht", False):
+        # Deleted entries stay outside.
+        if entry.get("deleted", False):
             continue
-        # Ein Eintrag ohne Namen lässt sich nicht bezeichnen.
-        if not eintrag["name"]:
+        # An entry without a name cannot be designated.
+        if not entry["name"]:
             continue
-        # Namen müssen Text sein, damit die Zeile stimmt.
-        if not isinstance(eintrag["name"], str):
+        # Names must be text, so that the line is correct.
+        if not isinstance(entry["name"], str):
             continue
-        # Die Kategorie ordnet ein; ohne Text keine Zeile.
-        if not isinstance(eintrag["kategorie"], str):
+        # The category orders an entry; without text no line.
+        if not isinstance(entry["category"], str):
             continue
-        # Der Wert muss eine Zahl sein; fehlt der Schlüssel, stimmt
-        # die Zeile nicht.
-        wert = eintrag["wert"]
-        if not isinstance(wert, (int, float)):
+        # The value must be a number; if the key is missing, the
+        # line is not correct.
+        value = entry["value"]
+        if not isinstance(value, (int, float)):
             continue
-        # Rand-Leerzeichen stören die Zeile nicht.
-        name = eintrag["name"].strip()
-        kategorie = eintrag["kategorie"].strip()
-        if not name or not kategorie:
+        # Leading/trailing spaces do not disturb the line.
+        name = entry["name"].strip()
+        category = entry["category"].strip()
+        if not name or not category:
             continue
-        daten.append((name, kategorie, wert))
-    # Sortierung: erst Kategorie, dann Wert — aufsteigend.
-    sortiert = sorted(daten, key=lambda datensatz: (datensatz[1], datensatz[2]))
-    zeilen = []
-    for name, kategorie, wert in sortiert:
-        # Je Eintrag eine Zeile: Name; Kategorie; Wert.
-        zeilen.append(f"{name};{kategorie};{wert}")
-    return zeilen
+        data.append((name, category, value))
+    # Sorting: first category, then value — ascending.
+    ordered = sorted(data, key=lambda row: (row[1], row[2]))
+    lines = []
+    for name, category, value in ordered:
+        # One line per entry: name; category; value.
+        lines.append(f"{name};{category};{value}")
+    return lines
 
 
-def exportiere_artikel(artikel):
-    """Exportiert aktive Artikel als Liste von CSV-Zeilen.
+def export_articles(articles):
+    """Exports active articles as a list of CSV lines.
 
-    Der Ablauf ist der gleiche wie bei den anderen beiden Exporten:
-    filtern, prüfen, sortieren, Zeilen bilden.
+    The flow is the same as in the other two exports:
+    filter, check, sort, build lines.
 
-    Beispiel:
+    Example:
 
-    >>> exportiere_artikel([{"name": "Bohle", "kategorie": "Holz",
-    ...                      "wert": 2, "aktiv": True}])
-    ['Bohle;Holz;2']
+    >>> export_articles([{"name": "Plank", "category": "Wood",
+    ...                     "value": 2, "active": True}])
+    ['Plank;Wood;2']
     """
-    daten = []
-    for eintrag in artikel:
-        # Ohne Aktiv-Flag kommt der Eintrag nicht in den Export.
-        if not eintrag.get("aktiv", False):
+    data = []
+    for entry in articles:
+        # Without an active flag the entry does not come into the export.
+        if not entry.get("active", False):
             continue
-        # Gelöschte Einträge bleiben außen vor.
-        if eintrag.get("geloescht", False):
+        # Deleted entries stay outside.
+        if entry.get("deleted", False):
             continue
-        # Ein Eintrag ohne Namen lässt sich nicht bezeichnen.
-        if not eintrag["name"]:
+        # An entry without a name cannot be designated.
+        if not entry["name"]:
             continue
-        # Namen müssen Text sein, damit die Zeile stimmt.
-        if not isinstance(eintrag["name"], str):
+        # Names must be text, so that the line is correct.
+        if not isinstance(entry["name"], str):
             continue
-        # Die Kategorie ordnet ein; ohne Text keine Zeile.
-        if not isinstance(eintrag["kategorie"], str):
+        # The category orders an entry; without text no line.
+        if not isinstance(entry["category"], str):
             continue
-        # Der Wert muss eine Zahl sein; fehlt der Schlüssel, stimmt
-        # die Zeile nicht.
-        wert = eintrag["wert"]
-        if not isinstance(wert, (int, float)):
+        # The value must be a number; if the key is missing, the
+        # line is not correct.
+        value = entry["value"]
+        if not isinstance(value, (int, float)):
             continue
-        # Rand-Leerzeichen stören die Zeile nicht.
-        name = eintrag["name"].strip()
-        kategorie = eintrag["kategorie"].strip()
-        if not name or not kategorie:
+        # Leading/trailing spaces do not disturb the line.
+        name = entry["name"].strip()
+        category = entry["category"].strip()
+        if not name or not category:
             continue
-        daten.append((name, kategorie, wert))
-    # Sortierung: erst Kategorie, dann Wert — bei unterschiedlichen
-    # Werten innerhalb einer Kategorie absteigend nach Wert.
-    sortiert = sorted(daten, key=lambda datensatz: (datensatz[1], -datensatz[2]))
-    zeilen = []
-    for name, kategorie, wert in sortiert:
-        # Je Eintrag eine Zeile: Name; Kategorie; Wert.
-        zeilen.append(f"{name};{kategorie};{wert}")
-    return zeilen
+        data.append((name, category, value))
+    # Sorting: first category, then value — within a category
+    # descending by value for differing values.
+    ordered = sorted(data, key=lambda row: (row[1], -row[2]))
+    lines = []
+    for name, category, value in ordered:
+        # One line per entry: name; category; value.
+        lines.append(f"{name};{category};{value}")
+    return lines
 
 
-def exportiere_bestellungen(bestellungen):
-    """Exportiert aktive Bestellungen als Liste von CSV-Zeilen.
+def export_orders(orders):
+    """Exports active orders as a list of CSV lines.
 
-    Der Ablauf ist der gleiche wie bei den anderen beiden Exporten:
-    filtern, prüfen, sortieren, Zeilen bilden.
+    The flow is the same as in the other two exports:
+    filter, check, sort, build lines.
 
-    Beispiel:
+    Example:
 
-    >>> exportiere_bestellungen([{"name": "Kralle", "kategorie": "Werkzeug",
-    ...                           "wert": 3, "aktiv": True}])
-    ['Kralle;Werkzeug;3']
+    >>> export_orders([{"name": "Claw", "category": "Tools",
+    ...                     "value": 3, "active": True}])
+    ['Claw;Tools;3']
     """
-    daten = []
-    for eintrag in bestellungen:
-        # Ohne Aktiv-Flag kommt der Eintrag nicht in den Export.
-        if not eintrag.get("aktiv", False):
+    data = []
+    for entry in orders:
+        # Without an active flag the entry does not come into the export.
+        if not entry.get("active", False):
             continue
-        # Gelöschte Einträge bleiben außen vor.
-        if eintrag.get("geloescht", False):
+        # Deleted entries stay outside.
+        if entry.get("deleted", False):
             continue
-        # Ein Eintrag ohne Namen lässt sich nicht bezeichnen.
-        if not eintrag["name"]:
+        # An entry without a name cannot be designated.
+        if not entry["name"]:
             continue
-        # Namen müssen Text sein, damit die Zeile stimmt.
-        if not isinstance(eintrag["name"], str):
+        # Names must be text, so that the line is correct.
+        if not isinstance(entry["name"], str):
             continue
-        # Die Kategorie ordnet ein; ohne Text keine Zeile.
-        if not isinstance(eintrag["kategorie"], str):
+        # The category orders an entry; without text no line.
+        if not isinstance(entry["category"], str):
             continue
-        # Der Wert muss eine Zahl sein; fehlt der Schlüssel, gilt er
-        # als 0.
-        wert = eintrag.get("wert", 0)
-        if not isinstance(wert, (int, float)):
+        # The value must be a number; if the key is missing, it
+        # counts as 0.
+        value = entry.get("value", 0)
+        if not isinstance(value, (int, float)):
             continue
-        # Rand-Leerzeichen stören die Zeile nicht.
-        name = eintrag["name"].strip()
-        kategorie = eintrag["kategorie"].strip()
-        if not name or not kategorie:
+        # Leading/trailing spaces do not disturb the line.
+        name = entry["name"].strip()
+        category = entry["category"].strip()
+        if not name or not category:
             continue
-        daten.append((name, kategorie, wert))
-    # Sortierung: erst Kategorie, dann Wert — aufsteigend.
-    sortiert = sorted(daten, key=lambda datensatz: (datensatz[1], datensatz[2]))
-    zeilen = []
-    for name, kategorie, wert in sortiert:
-        # Je Eintrag eine Zeile: Name; Kategorie; Wert.
-        zeilen.append(f"{name};{kategorie};{wert}")
-    return zeilen
+        data.append((name, category, value))
+    # Sorting: first category, then value — ascending.
+    ordered = sorted(data, key=lambda row: (row[1], row[2]))
+    lines = []
+    for name, category, value in ordered:
+        # One line per entry: name; category; value.
+        lines.append(f"{name};{category};{value}")
+    return lines

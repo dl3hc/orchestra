@@ -1,13 +1,12 @@
-"""Tests für die neuen Benchmark-Aufgaben (Task t2a).
+"""Tests for the further benchmark cases.
 
-Prüft je Aufgabe: die Felder der case.json, dass die Endprüfung auf dem
-Ausgangsstand durchfällt, mit der Lösung besteht, den sichtbaren Prüfbefehl
-bestehen lässt — und dass plausible, aber falsche Lösungen durchfallen.
+Checks per case: the fields of case.json, that the final check fails on the start
+state and passes with the solution, that the visible check command passes, and that
+plausible but wrong solutions fail.
 
-Kein echter Worker, kein Netz, kein `orchestra`-Aufruf: `endpruefung` startet
-`check.py` direkt mit sys.executable. Autouse-Fixture wie in
-tests/test_bench_aufgaben.py setzt HOME/ORCHESTRA_STATE_DIR ins Temp und
-HERDR_ENV=0.
+No real worker, no network, no `orchestra` call: `final_check` starts `check.py`
+directly with sys.executable. The autouse fixture, as in tests/test_bench_cases.py,
+puts HOME/ORCHESTRA_STATE_DIR into a temp folder and sets HERDR_ENV=0.
 """
 import json
 import shutil
@@ -25,7 +24,7 @@ from bench_cases import final_check, load_cases, apply_solution  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def isolated_environment(tmp_path, monkeypatch):
-    """HOME/ORCHESTRA_STATE_DIR zeigen ins Temp, kein Herdr."""
+    """HOME/ORCHESTRA_STATE_DIR point to a temp folder, no Herdr."""
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("ORCHESTRA_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setenv("HERDR_ENV", "0")
@@ -37,12 +36,12 @@ def cases():
 
 
 def _by_name(cases, name):
-    assert name in cases, f"Aufgabe '{name}' nicht geladen"
+    assert name in cases, f"case '{name}' not loaded"
     return cases[name]
 
 
 def _worker_folder(case: dict, root: Path) -> Path:
-    """Frischer Worker-Ordner, gefüllt mit start_state/ (falls vorhanden)."""
+    """Fresh worker folder, filled with start_state/ (if present)."""
     worker = root / "worker"
     worker.mkdir(parents=True)
     source_dir = Path(case["folder"]) / "start_state"
@@ -52,7 +51,7 @@ def _worker_folder(case: dict, root: Path) -> Path:
 
 
 def _check_command_runs(case: dict, worker: Path) -> bool:
-    """Sichtbarer Prüfbefehl im Worker-Ordner; True bei Exit 0."""
+    """Visible check command in the worker folder; True on exit 0."""
     r = subprocess.run(case["check_command"], shell=True, cwd=str(worker),
                        capture_output=True, text=True, timeout=300)
     return r.returncode == 0
@@ -264,47 +263,47 @@ def test_multi_file_feature_wrong_solution_old_file_broken(cases, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Aufgabe 3: pure-refactoring
+# Task 3: pure-refactoring
 # ---------------------------------------------------------------------------
 AS_CLASS = """
 class Export:
-    def __init__(self, vorzeichen=1, ersatz=None):
-        self.vorzeichen, self.ersatz = vorzeichen, ersatz
+    def __init__(self, sign=1, default=None):
+        self.sign, self.default = sign, default
 
-    def gueltig(self, e):
-        if not e.get("aktiv", False) or e.get("geloescht", False) or not e["name"]:
+    def valid(self, e):
+        if not e.get("active", False) or e.get("deleted", False) or not e["name"]:
             return None
-        if not isinstance(e["name"], str) or not isinstance(e["kategorie"], str):
+        if not isinstance(e["name"], str) or not isinstance(e["category"], str):
             return None
-        wert = e["wert"] if self.ersatz is None else e.get("wert", self.ersatz)
-        teile = (e["name"].strip(), e["kategorie"].strip(), wert)
-        return teile if isinstance(wert, (int, float)) and teile[0] and teile[1] else None
+        value = e["value"] if self.default is None else e.get("value", self.default)
+        parts = (e["name"].strip(), e["category"].strip(), value)
+        return parts if isinstance(value, (int, float)) and parts[0] and parts[1] else None
 
-    def zeilen(self, eintraege):
-        daten = [t for t in map(self.gueltig, eintraege) if t]
-        daten.sort(key=lambda t: (t[1], self.vorzeichen * t[2]))
-        return [f"{n};{k};{w}" for n, k, w in daten]
-
-
-def exportiere_kunden(kunden):
-    return Export().zeilen(kunden)
+    def lines(self, entries):
+        data = [t for t in map(self.valid, entries) if t]
+        data.sort(key=lambda t: (t[1], self.sign * t[2]))
+        return [f"{n};{k};{w}" for n, k, w in data]
 
 
-def exportiere_artikel(artikel):
-    return Export(vorzeichen=-1).zeilen(artikel)
+def export_customers(customers):
+    return Export().lines(customers)
 
 
-def exportiere_bestellungen(bestellungen):
-    return Export(ersatz=0).zeilen(bestellungen)
+def export_articles(articles):
+    return Export(sign=-1).lines(articles)
+
+
+def export_orders(orders):
+    return Export(default=0).lines(orders)
 """
 
 
 def _check_refactoring(cases, tmp_path, modify):
-    """Endprüfung für die Musterlösung, nachdem `aendere` ihren Quelltext geändert hat."""
+    """Final check for the reference solution after `modify` has changed its source."""
     case = _by_name(cases, "pure-refactoring")
     worker = _worker_folder(case, tmp_path)
     apply_solution(case, worker, "test-task")
-    file = worker / "exporte.py"
+    file = worker / "exports.py"
     previous = file.read_text(encoding="utf-8")
     after_change = modify(previous)
     assert after_change != previous
@@ -318,37 +317,37 @@ def test_refactoring_different_correct_design_passes(cases, tmp_path):
 
 
 @pytest.mark.parametrize("old, new", [
-    ("(artikel, werte_absteigend=True)", "(artikel)"),               # Sortierung vereinheitlicht
-    ("(bestellungen, wert_fehlt_als_null=True)", "(bestellungen)"),   # fehlender Wert wird zum Fehler
-    ("(kunden)\n", "(kunden, wert_fehlt_als_null=True)\n"),          # KeyError verschwindet
-    ("(datensatz[1], -datensatz[2]))", "(datensatz[1], datensatz[2]), reverse=True)"),
+    ("(articles, values_descending=True)", "(articles)"),               # sort order unified
+    ("(orders, value_missing_as_zero=True)", "(orders)"),               # missing value becomes an error
+    ("(customers)\n", "(customers, value_missing_as_zero=True)\n"),     # KeyError disappears
+    ("(row[1], -row[2]))", "(row[1], row[2]), reverse=True)"),
 ])
 def test_refactoring_lost_difference_fails(cases, tmp_path, old, new):
     def modify(text):
         header, separator, rest = text.rpartition(old)
         return header + new + rest if separator else text
     ok, reason = _check_refactoring(cases, tmp_path, modify)
-    assert ok is False and "Verhalten" in reason
+    assert ok is False and "Behaviour" in reason
 
 
 def test_refactoring_changed_input_fails(cases, tmp_path):
     ok, _ = _check_refactoring(cases, tmp_path,
-                          lambda t: t.replace("    daten = []\n", "    daten = []\n    eintraege.sort(key=str)\n", 1))
+                          lambda t: t.replace("    data = []\n", "    data = []\n    entries.sort(key=str)\n", 1))
     assert ok is False
 
 
 def test_refactoring_without_change_fails_on_structure_measure(cases, tmp_path):
     case = _by_name(cases, "pure-refactoring")
     ok, reason = final_check(case, _worker_folder(case, tmp_path))
-    assert ok is False and "Anweisungen" in reason
+    assert ok is False and "statements" in reason
 
 
 def test_refactoring_existing_tests_do_not_show_differences(cases, tmp_path):
-    """Der sichtbare Prüfbefehl darf nicht verraten, was die Endprüfung zusätzlich prüft."""
+    """The visible check command must not reveal what the final check additionally checks."""
     case = _by_name(cases, "pure-refactoring")
     worker = _worker_folder(case, tmp_path)
     apply_solution(case, worker, "test-task")
-    file = worker / "exporte.py"
+    file = worker / "exports.py"
     text = file.read_text(encoding="utf-8")
-    file.write_text(text.replace("(artikel, werte_absteigend=True)", "(artikel)"), encoding="utf-8")
+    file.write_text(text.replace("(articles, values_descending=True)", "(articles)"), encoding="utf-8")
     assert _check_command_runs(case, worker)

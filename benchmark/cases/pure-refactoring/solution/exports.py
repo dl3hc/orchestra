@@ -1,78 +1,78 @@
-"""Exporte für Datensätze der Vereinsdatenbank.
+"""Exports for records of the club database.
 
-Die drei Exporte `exportiere_kunden`, `exportiere_artikel` und
-`exportiere_bestellungen` teilen sich einen gemeinsamen Ablauf, der hier
-nur noch an einer Stelle steht (`_exportiere`). Die öffentlichen Namen
-und Signaturen bleiben wie im Ausgangsstand.
+The three exports `export_customers`, `export_articles` and
+`export_orders` share a common flow that now stands in only one place
+(`_export_all`). The public names and signatures stay as in the starting
+state.
 
-Die beiden Unterschiede zwischen den Exporten bleiben absichtlich
-erhalten und werden über Parameter gesteuert:
+The two differences between the exports remain intentionally preserved
+and are controlled via parameters:
 
-- `wert_fehlt_als_null`: fehlt der Schlüssel "wert", gilt er als 0
-  (sonst wird der Schlüssel verlangt);
-- `werte_absteigend`: innerhalb einer Kategorie absteigend nach Wert
-  sortieren (sonst aufsteigend).
+- `value_missing_as_zero`: if the "value" key is missing, it counts as
+  0 (otherwise the key is required);
+- `values_descending`: sort descending by value within a category
+  (otherwise ascending).
 """
 
 
-def _exportiere(eintraege, wert_fehlt_als_null=False, werte_absteigend=False):
-    """Der gemeinsame Ablauf aller drei Exporte.
+def _export_all(entries, value_missing_as_zero=False, values_descending=False):
+    """The common flow of all three exports.
 
-    Einträge durchgehen, nach Aktiv-Flag und Lösch-Markierung filtern,
-    Name, Kategorie und Wert prüfen, nach Kategorie und Wert sortieren
-    und semikolongetrennte Zeilen bilden.
+    Go through the entries, filter by active flag and deleted mark,
+    check name, category and value, sort by category and value and
+    build semicolon-separated lines.
     """
-    daten = []
-    for eintrag in eintraege:
-        # Ohne Aktiv-Flag kommt der Eintrag nicht in den Export.
-        if not eintrag.get("aktiv", False):
+    data = []
+    for entry in entries:
+        # Without an active flag the entry does not come into the export.
+        if not entry.get("active", False):
             continue
-        # Gelöschte Einträge bleiben außen vor.
-        if eintrag.get("geloescht", False):
+        # Deleted entries stay outside.
+        if entry.get("deleted", False):
             continue
-        # Ein Eintrag ohne Namen lässt sich nicht bezeichnen.
-        if not eintrag["name"]:
+        # An entry without a name cannot be designated.
+        if not entry["name"]:
             continue
-        # Namen müssen Text sein, damit die Zeile stimmt.
-        if not isinstance(eintrag["name"], str):
+        # Names must be text, so that the line is correct.
+        if not isinstance(entry["name"], str):
             continue
-        # Die Kategorie ordnet ein; ohne Text keine Zeile.
-        if not isinstance(eintrag["kategorie"], str):
+        # The category orders an entry; without text no line.
+        if not isinstance(entry["category"], str):
             continue
-        # Der Wert muss eine Zahl sein; je nach Export fehlt der
-        # Schlüssel entweder oder er gilt dann als 0.
-        wert = eintrag.get("wert", 0) if wert_fehlt_als_null else eintrag["wert"]
-        if not isinstance(wert, (int, float)):
+        # The value must be a number; depending on the export the key
+        # is either required or a missing one counts as 0.
+        value = entry.get("value", 0) if value_missing_as_zero else entry["value"]
+        if not isinstance(value, (int, float)):
             continue
-        # Rand-Leerzeichen stören die Zeile nicht.
-        name = eintrag["name"].strip()
-        kategorie = eintrag["kategorie"].strip()
-        if not name or not kategorie:
+        # Leading/trailing spaces do not disturb the line.
+        name = entry["name"].strip()
+        category = entry["category"].strip()
+        if not name or not category:
             continue
-        daten.append((name, kategorie, wert))
-    # Sortierung: erst Kategorie, dann Wert — aufsteigend oder bei
-    # `werte_absteigend` nach Wert absteigend.
-    if werte_absteigend:
-        sortiert = sorted(daten, key=lambda datensatz: (datensatz[1], -datensatz[2]))
+        data.append((name, category, value))
+    # Sorting: first category, then value — ascending, or with
+    # `values_descending` descending by value.
+    if values_descending:
+        ordered = sorted(data, key=lambda row: (row[1], -row[2]))
     else:
-        sortiert = sorted(daten, key=lambda datensatz: (datensatz[1], datensatz[2]))
-    zeilen = []
-    for name, kategorie, wert in sortiert:
-        # Je Eintrag eine Zeile: Name; Kategorie; Wert.
-        zeilen.append(f"{name};{kategorie};{wert}")
-    return zeilen
+        ordered = sorted(data, key=lambda row: (row[1], row[2]))
+    lines = []
+    for name, category, value in ordered:
+        # One line per entry: name; category; value.
+        lines.append(f"{name};{category};{value}")
+    return lines
 
 
-def exportiere_kunden(kunden):
-    """Exportiert aktive Kunden als Liste von CSV-Zeilen."""
-    return _exportiere(kunden)
+def export_customers(customers):
+    """Exports active customers as a list of CSV lines."""
+    return _export_all(customers)
 
 
-def exportiere_artikel(artikel):
-    """Exportiert aktive Artikel als Liste von CSV-Zeilen."""
-    return _exportiere(artikel, werte_absteigend=True)
+def export_articles(articles):
+    """Exports active articles as a list of CSV lines."""
+    return _export_all(articles, values_descending=True)
 
 
-def exportiere_bestellungen(bestellungen):
-    """Exportiert aktive Bestellungen als Liste von CSV-Zeilen."""
-    return _exportiere(bestellungen, wert_fehlt_als_null=True)
+def export_orders(orders):
+    """Exports active orders as a list of CSV lines."""
+    return _export_all(orders, value_missing_as_zero=True)

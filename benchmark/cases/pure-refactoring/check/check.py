@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Endprüfung der Aufgabe `pure-refactoring`.
+"""Final check of the task `pure-refactoring`.
 
-Aufruf: `check.py <worker-ordner>`. Prüft das Strukturmaß aus dem Auftrag, das Verhalten gegen das
-ursprüngliche Modul (Ergebnisse, Ausnahmen, unveränderte Eingabe) und die Tests des Workers samt den
-ursprünglichen Tests. Alles läuft in Temp-Kopien. Exit: 0 bestanden, 1 nicht bestanden.
+Usage: `check.py <worker-folder>`. Checks the structure limit from the task, the behaviour against the
+original module (results, exceptions, unchanged input) and the worker's tests together with the
+original tests. Everything runs in temp copies. Exit: 0 passed, 1 failed.
 """
 from __future__ import annotations
 
@@ -16,54 +16,54 @@ import tempfile
 from pathlib import Path
 
 START_STATE = Path(__file__).resolve().parents[1] / "start_state"
-FUNCTIONS = ("exportiere_kunden", "exportiere_artikel", "exportiere_bestellungen")
+FUNCTIONS = ("export_customers", "export_articles", "export_orders")
 PER_FUNCTION, TOTAL = 12, 40
 
 COMPARISON = '''\
 import copy, importlib.util, random, sys
 
-def lade(name, pfad):
-    spec = importlib.util.spec_from_file_location(name, pfad)
-    modul = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(modul)
-    return modul
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
-def ergebnis(funktion, eingabe):
-    kopie = copy.deepcopy(eingabe)
+def result(function, data):
+    copy_of = copy.deepcopy(data)
     try:
-        aus = ("ok", type(funktion(kopie)).__name__, funktion(kopie))
-    except Exception as fehler:
-        aus = ("fehler", type(fehler).__name__)
-    return aus, repr(kopie) == repr(eingabe)
+        out = ("ok", type(function(copy_of)).__name__, function(copy_of))
+    except Exception as error:
+        out = ("error", type(error).__name__)
+    return out, repr(copy_of) == repr(data)
 
-original, neu = lade("original", sys.argv[1]), lade("neu", sys.argv[2])
-zufall = random.Random(7)
-AUSWAHL = {
-    "name": ["Anna", "Bohle", "Clemens", " Dora ", "", "  ", None, 5],
-    "kategorie": ["Holz", "Holz", "Metall", " Metall", "", None, 3],
-    "wert": [1, 1, 2, 2.0, 2.5, -3, 0, True, "4", None],
-    "aktiv": [True, True, True, True, 1, False, None],
-    "geloescht": [False, False, False, False, 0, True],
+original, new = load("original", sys.argv[1]), load("new", sys.argv[2])
+rng = random.Random(7)
+CHOICES = {
+    "name": ["Anna", "Plank", "Clemens", " Dora ", "", "  ", None, 5],
+    "category": ["Wood", "Wood", "Metal", " Metal", "", None, 3],
+    "value": [1, 1, 2, 2.0, 2.5, -3, 0, True, "4", None],
+    "active": [True, True, True, True, 1, False, None],
+    "deleted": [False, False, False, False, 0, True],
 }
-GUT = {"name": 4, "kategorie": 4, "wert": 8, "aktiv": 5, "geloescht": 5}
-faelle = [[], [{}], [{"aktiv": True}], None, 5]
+VALID_COUNTS = {"name": 4, "category": 4, "value": 8, "active": 5, "deleted": 5}
+cases = [[], [{}], [{"active": True}], None, 5]
 for i in range(1500):
-    streng = i % 3 == 0          # nur gültige Einträge: hier entscheidet die Reihenfolge
-    fall = []
-    for _ in range(zufall.randint(1, 7)):
-        eintrag = {k: zufall.choice(w[:GUT[k]] if streng else w) for k, w in AUSWAHL.items()}
-        if not streng and zufall.random() < 0.1:
-            del eintrag[zufall.choice(list(eintrag))]
-        fall.append(eintrag)
-    faelle.append(fall)
-for wert in (1, None):           # fehlender Wert allein, ohne andere Fehlerquelle
-    eintrag = {"name": "Anna", "kategorie": "Holz", "aktiv": True}
-    faelle.append([eintrag, dict(eintrag, name="Bohle", wert=wert)])
-for fall in faelle:
+    strict = i % 3 == 0          # only valid entries: here the order decides
+    case = []
+    for _ in range(rng.randint(1, 7)):
+        entry = {k: rng.choice(w[:VALID_COUNTS[k]] if strict else w) for k, w in CHOICES.items()}
+        if not strict and rng.random() < 0.1:
+            del entry[rng.choice(list(entry))]
+        case.append(entry)
+    cases.append(case)
+for value in (1, None):           # missing value alone, without another source of error
+    entry = {"name": "Anna", "category": "Wood", "active": True}
+    cases.append([entry, dict(entry, name="Plank", value=value)])
+for case in cases:
     for name in sys.argv[3:]:
-        soll, ist = ergebnis(getattr(original, name), fall), ergebnis(getattr(neu, name), fall)
-        if repr(soll) != repr(ist):
-            print(f"{name}({fall!r}): vorher {soll!r}, jetzt {ist!r}"[:600])
+        expected, actual = result(getattr(original, name), case), result(getattr(new, name), case)
+        if repr(expected) != repr(actual):
+            print(f"{name}({case!r}): before {expected!r}, now {actual!r}"[:600])
             sys.exit(1)
 '''
 
@@ -76,13 +76,13 @@ def structure_errors(path: Path) -> str | None:
     try:
         tree_of = ast.parse(path.read_text(encoding="utf-8"))
     except (OSError, SyntaxError, ValueError) as errors:
-        return f"exporte.py nicht lesbar: {errors}"
+        return f"exports.py unreadable: {errors}"
     for name in FUNCTIONS:
         for k in tree_of.body:
             if isinstance(k, ast.FunctionDef) and k.name == name and instructions(k) - 1 > PER_FUNCTION:
-                return f"{name} hat {instructions(k) - 1} Anweisungen, erlaubt sind {PER_FUNCTION}"
+                return f"{name} has {instructions(k) - 1} statements, allowed are {PER_FUNCTION}"
     total = instructions(tree_of)
-    return f"exporte.py hat {total} Anweisungen, erlaubt sind {TOTAL}" if total > TOTAL else None
+    return f"exports.py has {total} statements, allowed are {TOTAL}" if total > TOTAL else None
 
 
 def run_call(args, cwd) -> tuple[bool, str]:
@@ -90,32 +90,32 @@ def run_call(args, cwd) -> tuple[bool, str]:
         r = subprocess.run([sys.executable, *map(str, args)], cwd=cwd, capture_output=True, text=True, timeout=120,
                            env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
     except subprocess.TimeoutExpired:
-        return False, "Zeitüberschreitung"
-    return r.returncode == 0, ((r.stdout.strip() or r.stderr.strip()).splitlines() or ["keine Ausgabe"])[-1]
+        return False, "Timeout"
+    return r.returncode == 0, ((r.stdout.strip() or r.stderr.strip()).splitlines() or ["no output"])[-1]
 
 
 def main() -> int:
     if len(sys.argv) != 2:
-        print("Aufruf: check.py <worker-ordner>", file=sys.stderr)
+        print("Usage: check.py <worker-folder>", file=sys.stderr)
         return 2
     worker = Path(sys.argv[1]).resolve()
-    errors = structure_errors(worker / "exporte.py")
+    errors = structure_errors(worker / "exports.py")
     if errors:
         print(errors)
         return 1
-    with tempfile.TemporaryDirectory(prefix="bench-umbau-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="bench-refactoring-") as tmp:
         copy_dir = Path(tmp) / "copy_dir"
         shutil.copytree(worker, copy_dir)
-        ok, line = run_call(["-c", COMPARISON, START_STATE / "exporte.py", copy_dir / "exporte.py", *FUNCTIONS], copy_dir)
+        ok, line = run_call(["-c", COMPARISON, START_STATE / "exports.py", copy_dir / "exports.py", *FUNCTIONS], copy_dir)
         if not ok:
-            print(f"Verhalten geändert: {line}")
+            print(f"Behaviour changed: {line}")
             return 1
-        shutil.copy(START_STATE / "test_exporte.py", copy_dir / "test_ursprung.py")
+        shutil.copy(START_STATE / "test_exports.py", copy_dir / "test_original.py")
         ok, line = run_call(["-m", "unittest", "discover"], copy_dir)
         if not ok:
-            print(f"Tests nicht grün: {line}")
+            print(f"Tests not green: {line}")
             return 1
-    print("Struktur, Verhalten und Tests in Ordnung")
+    print("Structure, behaviour and tests are fine")
     return 0
 
 
