@@ -1133,3 +1133,34 @@ def test_max_turns_limit_resets_after_a_day(env, paths, tmp_path):
     bridge.step()
     assert wait_until(lambda: master_count(args) == 3, 1.0)                  # after 24 h: allowed again
     os.killpg(bridge.procs["11"].pid, signal.SIGKILL)
+
+
+def test_text_changed_after_the_answer_is_not_passed_on(env, paths, tmp_path):
+    """Also while a session waits, a comment only covers the text that stood there when it was written."""
+    folder, args, stdin = paths
+    client = FakeClient()
+    client.cards_list = [make_card(11, text="Projekt: main", updated=1000)]
+    add_comment(client, 11, OWNER, "ok", 1000)
+    env(ARGS=args, STDIN=stdin, OUT=result_json("Which one?\nBOARD_QUESTION"))
+    config = make_config(projects={"main": str(tmp_path)})
+    bridge = make_bridge(config, client, tmp_path, Clock())
+    bridge.step()
+    assert wait_until(lambda: bridge.procs.get("11") and bridge.procs["11"].poll() is not None, 2.0)
+    bridge.step()                                        # question posted, status waiting
+    comment_on(client, 11, OWNER, "the first one", 2000)
+    client.cards_list[0].update(text="Projekt: main\nsomething else", updated=2500)   # changed by anybody after the answer
+    for _ in range(6):
+        bridge.step()
+    assert master_count(args) == 1 and bridge.cards["11"]["status"] == "waiting"
+    assert sum("changed after your comment" in t for _, t in client.added) == 1       # said once
+    comment_on(client, 11, OWNER, "yes, like that", 3000)
+    # changed again between the look and the start: that is caught as well
+    client.card_override = {11: {**client.cards_list[0], "text": "Projekt: main\nchanged in between"}}
+    bridge.step()
+    assert master_count(args) == 1
+    client.card_override = None
+    bridge.step()
+    assert wait_until(lambda: master_count(args) == 2, 2.0)
+    assert wait_until(lambda: "something else" in Path(stdin).read_text(), 2.0)
+    prompt = Path(stdin).read_text()
+    assert "the first one" in prompt and "yes, like that" in prompt                   # no answer is lost

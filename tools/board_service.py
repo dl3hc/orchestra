@@ -582,6 +582,14 @@ class Bridge:
         if not mine or (rec["status"] == "new" and not board.approval({"seen": rec["seen"]}, [c for c in comments if c["id"] > rec["handled"]], self.owner)):
             rec["calm"] = 0
             return False
+        if rec["status"] != "new" and text_hash(card) != rec["sent"]:      # an answer covers only the text that stood there when it was written
+            if text_hash(card) != rec["hash"]:
+                rec["calm"] = 0
+                return False
+            if int(board._parse_time(mine[-1]["time"])) < int(board._parse_time(rec["seen"])):
+                self.note(rec, f"changed:{rec['hash']}:{mine[-1]['id']}", "The card was changed after your comment. Please comment again, then the work "
+                                                                          "continues with the new text.")
+                return False
         now = self.clock()
         if rec["status"] == "new" and later(card.get("start"), now):
             self.note(rec, f"start:{card['start']}:{mine[-1]['id']}", "Approved. It begins at the start date of the card.")
