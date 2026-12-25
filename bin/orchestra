@@ -19,6 +19,13 @@
 #                                   4 timeout, 5 cancelled, 6 skipped (--after: predecessor not DONE)
 #   orchestra team check|run <team.json> [--continue]
 #                                   several workers for one goal (format: tools/team.py); check uses no model
+#   orchestra board check|setup     check board settings, connection, token and columns; setup creates missing columns
+#   orchestra board run             run the board bridge: approved cards run as masters, looked at every board.interval
+#   orchestra board status          one line per card the bridge knows: status, title, session
+#   orchestra board attach [<id>]   run by a master at the computer: show this session's progress on a card (--title "…": new card)
+#   orchestra board handover [<id>] --text-file <file|->   hand the open session over to the board; it goes on there after /exit
+#   orchestra board subtask "…" --task <name>   run by the master of a card: show one of its workers as a subtask (--priority 1-5)
+#   orchestra board take <id>       continue the session of a card in this terminal
 #   orchestra scout <task> <brief|@file>   explore code read-only: files, interfaces, risks, suggested split
 #   orchestra scout --project       write .orchestra/overview.md, which every later worker reads first
 #   orchestra split <task> [--start]   split a task that was too large into two to four workers
@@ -216,6 +223,10 @@ case "$cmd" in
     exec python3 "$repo/tools/memory_service.py" "$@"
     ;;
 
+  board)
+    exec python3 "$repo/tools/board.py" "$@"
+    ;;
+
   mode)
     exec python3 "$repo/tools/master_mode.py" "$@"
     ;;
@@ -259,6 +270,12 @@ case "$cmd" in
     else
       memory_result="$(python3 "$repo/tools/memory_service.py" test 2>&1 >/dev/null || true)"
       [ -z "$memory_result" ] && ok "Memory MCP $MEMORY_URL" || no "Memory MCP $MEMORY_URL: ${memory_result#✗ }"
+    fi
+    # One line for the board, only when it is switched on (board.url != none)
+    BOARD_URL="$(config get board.url 2>/dev/null || true)"
+    if [ -n "$BOARD_URL" ] && [ "$BOARD_URL" != none ]; then
+      if board_line="$(python3 "$repo/tools/board.py" check --brief 2>&1)"; then ok "Board $BOARD_URL (all checks passed)"
+      else no "Board: $board_line"; fi
     fi
     if [ "$SEARCH_URL" = none ]; then echo "  – Web search off (services.search) — the researcher only uses webfetch"
     else curl -fsS -m 8 "$SEARCH_URL/search?q=test&format=json" >/dev/null 2>&1 \

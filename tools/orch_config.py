@@ -118,6 +118,25 @@ SCHEMA = {
     "services.memory_key_file": Key("optional", ""),
     "services.search": Key("service", "http://127.0.0.1:8888", allow_none=True),
     "ui.herdr": Key("choice", "auto", allowed_names=("auto", "none")),
+    # Board (self-hosted Vikunja): the API token is never written here, only board.key_file names its file.
+    "board.url": Key("service", "none", allow_none=True),
+    "board.key_file": Key("optional", ""),
+    "board.project": Key("number", 0, min=0),          # Vikunja project id (a number, from the board URL)
+    "board.owner_id": Key("number", 0, min=0),         # user id of the human whose word counts
+    "board.notify_url": Key("service", "none", allow_none=True),   # ntfy topic for "waiting for you"
+    # The bridge (orchestra board run)
+    "board.interval": Key("number", 30, min=5),            # seconds between two looks at the board
+    "board.max_masters": Key("number", 1, min=1),          # masters working at the same time
+    "board.turn_minutes": Key("number", 180, min=1),       # longest time for one turn of a master
+    "board.max_turns": Key("number", 20, min=1),           # master starts per card within 24 hours
+    "board.quota_percent": Key("number", 80, min=1),       # Claude quota used: from here on a start needs a separate OK
+    "board.permission_mode": Key("choice", "auto", allowed_names=("auto", "default", "acceptEdits", "plan")),
+    # Column titles of the board, in reading order.
+    "board.column.ideas": Key("text", "Ideas"),
+    "board.column.approved": Key("text", "Approved"),
+    "board.column.in_progress": Key("text", "In progress"),
+    "board.column.waiting": Key("text", "Waiting for you"),
+    "board.column.done": Key("text", "Done"),
 }
 
 
@@ -131,6 +150,8 @@ class Config:
     messages: list = dataclasses.field(default_factory=list)  # {"level": "error"|"hint", "key", "text"}
 
     unreachable: set = dataclasses.field(default_factory=set)   # servers already reported as unreachable
+
+    board_projects: dict = dataclasses.field(default_factory=dict)  # [board.projects] short name -> absolute folder
 
     def message(self, level, text, key=None):
         self.messages.append({"level": level, "key": key, "text": text})
@@ -299,10 +320,19 @@ def load_config(project=None, env=None):
         orch_config.values[name] = value
         orch_config.origin[name] = ENV_FILE
 
-    # 2) user configuration ~/.config/orchestra/config.toml (all keys allowed)
+    # 2) user configuration ~/.config/orchestra/config.toml (all keys allowed, plus [board.projects])
     user_path = user_config_path(env)
     flat_sections = {}
-    for name, value in _read_config_toml(user_path, lambda n: n in SCHEMA, orch_config, flat_sections).items():
+    user_allowed = lambda n: n in SCHEMA or n.startswith("board.projects.")
+    for name, value in _read_config_toml(user_path, user_allowed, orch_config, flat_sections).items():
+        if name.startswith("board.projects."):
+            short_name = name[len("board.projects."):]
+            if short_name and isinstance(value, str) and os.path.isabs(value) and value.strip():
+                orch_config.board_projects[short_name] = value
+            else:
+                orch_config.message("error", f"{user_path}: {name}: the value must be an absolute folder path "
+                                            f"(got {value!r}); ignored", name)
+            continue
         orch_config.values[name] = value
         orch_config.origin[name] = USER_CONFIG
     orch_config.sections = models.collect(flat_sections, orch_config.message)
@@ -325,6 +355,8 @@ def load_config(project=None, env=None):
     models.check(orch_config)
     if orch_config.values["services.memory_key_file"]:
         models._check_key_file(orch_config, "services.memory_key_file", orch_config.values["services.memory_key_file"])
+    if orch_config.values["board.key_file"]:
+        models._check_key_file(orch_config, "board.key_file", orch_config.values["board.key_file"])
     return orch_config
 
 

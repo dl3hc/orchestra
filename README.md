@@ -178,6 +178,43 @@ Turning memory off (`install.sh --memory none`) removes the `neo4j-memory` MCP e
 A project only needs its own `CLAUDE.md` if it has **project-specific** conventions
 (build, code style); the memory rules do not belong there.
 
+## Board (self-hosted Vikunja), optional
+Put tasks on a board and work with their master from your phone. An extension: nothing else in Orchestra changes, and it is **off**
+until `board.url` is set. Create a bot account, share the project with it (read and write) and give its token these rights only:
+tasks and comments read/create/update; projects, views and columns read, columns create/update; `other: user`. No delete rights.
+
+```toml
+[board]                                       # ~/.config/orchestra/config.toml
+url = "http://vikunja.lan:3456"               # "none" = off (default)
+key_file = "~/.config/orchestra/keys/vikunja" # the token, mode 0600
+project = 1                                   # Vikunja project id
+owner_id = 1                                  # your user id: only your comments count
+notify_url = "none"                           # your own ntfy topic; gets a neutral text and the link, no content
+[board.projects]
+my-service = "/home/me/my-service"            # the only folders a card may name
+```
+
+`orchestra board setup` creates missing columns, `board check` tests everything, `board run` is the bridge (one per machine), `board status`
+lists its cards. More settings: `interval`, `max_masters`, `turn_minutes`, `max_turns` (per card in 24 hours), `quota_percent`, `permission_mode`, `[board.column]`.
+
+- **Start:** comment `ok`, `go`, `los` or `freigegeben`. If the text changes afterwards, approve again. With several projects the card needs a line
+  `Projekt: <name>`.
+- **Work:** questions and results appear as comments and the card moves to "Waiting for you". Any comment of yours continues the same session,
+  `stop` ends the current turn. After a finished result `ok` closes the card; a later comment opens it again.
+- **Fields:** priority and due date decide what starts first, before the start date nothing begins. The bridge fills in assignee (the bot while it works, you
+  when the card waits for you), progress (from the steps), an empty start date and the end date. A label with the name of a project works like the `Projekt:`
+  line. A repeating card opens again after your `ok` with new dates; every round needs its own approval. The token also needs the right to create and
+  delete assignees.
+- **Subtasks:** if a card needs several workers, the master shows each as a subtask with its priority; the bridge moves it along with the worker.
+  An `ok` there starts nothing, comments belong on the main card. The token needs the right to create task relations for this.
+- **Progress:** one comment per turn, updated in place: at most five steps in plain words and the number of workers. It shrinks to one line at the end.
+- **Claude quota:** every result shows it, the comment `usage` asks for it (uses up nothing). From `quota_percent` (80) of the 5 hours or the week on,
+  or if it cannot be read, nothing starts without another `ok`. It is checked before a turn, not during it.
+- **Computer and board:** a session is worked on by one side at a time, and only you hand it over. Tell the master at the computer to run
+  `orchestra board handover`, then close it with `/exit`; your comments continue it. Back at the computer: `orchestra board take <card id>`.
+  `orchestra board attach` only shows the progress of an open session on a card.
+- **Privacy:** what a master reads goes to Anthropic, the card text included. Cards labelled `lokal` or `local` are never given to it.
+
 ## Configuration: which file for what
 | What to change? | File |
 |---|---|
