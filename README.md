@@ -177,6 +177,31 @@ Changing rules: edit `config/claude/rules/memory/` **and** the short version in 
 A project only needs its own `CLAUDE.md` if it has **project-specific** conventions
 (build, code style); the memory rules do not belong there.
 
+## Board (self-hosted Vikunja), optional
+Put tasks on a board and work with their master from your phone. An extension: nothing else in Orchestra changes, and it is **off**
+until `board.url` is set. Create a bot account, share the project with it (read and write) and give its token these rights only:
+tasks and comments read/create/update; projects, views and columns read, columns create/update; `other: user`. No delete rights.
+
+```toml
+[board]                                       # ~/.config/orchestra/config.toml
+url = "http://vikunja.lan:3456"               # "none" = off (default)
+key_file = "~/.config/orchestra/keys/vikunja" # the token, mode 0600
+project = 1                                   # Vikunja project id
+owner_id = 1                                  # your user id: only your comments count
+notify_url = "none"                           # your own ntfy topic; gets a neutral text and the link, no content
+[board.projects]
+my-service = "/home/me/my-service"            # the only folders a card may name
+```
+
+`orchestra board setup` creates missing columns, `board check` tests everything, `board run` is the bridge (one per machine), `board status`
+lists its cards. More settings: `interval`, `max_masters`, `turn_minutes`, `max_turns` (per card in 24 hours), `permission_mode`, `[board.column]`.
+
+- **Start:** comment `ok`, `go`, `los` or `freigegeben`. If the text changes afterwards, approve again. With several projects the card needs a line
+  `Projekt: <name>`.
+- **Work:** questions and results appear as comments and the card moves to "Waiting for you". Any comment of yours continues the same session,
+  `stop` ends the current turn. After a finished result `ok` closes the card; a later comment opens it again.
+- **Privacy:** what a master reads goes to Anthropic, the card text included. Cards labelled `lokal` or `local` are never given to it.
+
 ## Configuration: which file for what
 | What to change? | File |
 |---|---|
