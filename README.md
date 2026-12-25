@@ -361,7 +361,7 @@ individual sources drop out for a while, and SearXNG delivers the hits of the re
 with moderate volume this is rarely a problem. For a very large number of queries a paid search API service would be more stable.
 
 ## Self-improvement
-`orchestra improve [--session ID] [--nur-messen]` reconciles a session with the goals in `self-improvement.md`:
+`orchestra improve [--session ID] [--measure-only]` reconciles a session with the goals in `self-improvement.md`:
 first measure without a model call, then ask a worker to evaluate. It writes the reconciliation to
 `<state>/improvement/<session>/reconciliation.md` and, only on failed runs or missed goals, starts a
 worker (`orchestra run worker self_evaluation`) that collects evidence. It never changes code or prompts itself.
