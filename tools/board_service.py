@@ -45,6 +45,9 @@ RULES = f"""This work runs over the user's task board. Nobody sits at the termin
   stands and when a step changes, not more often.
 - If a reminder (for example MEMORY-CHECK) makes you write once more after your result, repeat the complete result as your last message and do not
   mention the reminder or the memory: only the last message is posted.
+- If the card needs two or more workers, show each of them as a subtask, once, before you start it:
+  {{orchestra}} board subtask "<what it does, in plain words>" --task <task name> --priority <1 to 5>
+  The bridge keeps it up to date. For a single worker the steps are enough.
 - If you need a decision, end your turn with the question, its options and your recommendation. The answer comes as the next message.
 - Push, merge, release, deployment, deletion and installing software need an explicit OK for exactly that action. The approval that
   started this card does not cover them: ask.
@@ -216,7 +219,8 @@ def read_result(raw, code):
 def new_record():
     return {"status": "new", "kind": "", "hash": "", "seen": "", "session": None, "folder": None, "handled": 0, "starts": [], "began": 0,
             "outbox": [], "noted": [], "carry": [], "result_comment": 0, "status_comment": None, "status_text": "", "sent": "", "updated": "",
-            "calm": 0, "ready": None, "desk_pid": None, "desk_start": None, "rules": False, "closing_line": None, "usage_seen": 0, "quota_asked": 0}
+            "calm": 0, "ready": None, "desk_pid": None, "desk_start": None, "rules": False, "closing_line": None, "usage_seen": 0, "quota_asked": 0,
+            "fields": {}, "who": None, "percent": None, "ended": None, "parent": None, "worker": None}
 
 
 def is_usage(text):
@@ -237,7 +241,7 @@ class Bridge:
         self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.path = self.folder / state_name(config)
         self.cards = load_state(self.path)
-        self.procs, self.columns = {}, None
+        self.procs, self.columns, self.bot = {}, None, None
 
     # -- state ------------------------------------------------------------
 
@@ -263,6 +267,36 @@ class Bridge:
         if key not in rec["noted"]:
             rec["noted"].append(key)
             self.queue(rec, text, column, notify)
+
+    def show(self, card_id, rec):
+        """Write planned fields and the assignee. They are for the overview only: an error never stops the work, the next look tries again."""
+        if rec["ended"] and not rec["outbox"]:   # a repeating card: marking it as done makes the board open it again with new dates
+            rec["fields"], rec["ended"] = {**rec["fields"], "done": True}, None
+        if not rec["fields"] and not rec["who"]:
+            return
+        try:
+            if rec["fields"]:
+                if rec["fields"].get("done"):    # first and alone, and saved at once: sent twice it would shift the dates twice
+                    self.client.set_fields(int(card_id), done=True)
+                    del rec["fields"]["done"]
+                    self.save()
+                    self.client.move_card(int(card_id), self.column("ideas"))
+                if rec["fields"]:
+                    self.client.set_fields(int(card_id), **rec["fields"])
+                rec["fields"] = {}
+            if rec["who"]:
+                if self.bot is None:
+                    self.bot = self.client.current_user()["id"]
+                now = self.client.card(int(card_id))["assignees"]
+                wanted = {"bot": {self.bot}, "owner": {self.owner}, "nobody": set()}[rec["who"]]
+                for user in sorted(wanted - set(now)):
+                    self.client.assign(int(card_id), user)
+                for user in sorted(({self.bot, self.owner} - wanted) & set(now)):     # other people stay assigned
+                    self.client.unassign(int(card_id), user)
+                rec["who"] = None
+            self.save()
+        except (board.BoardError, OSError, ValueError) as exc:
+            self.log(f"card {card_id}: fields not written ({exc})")
 
     def flush(self, card_id, rec):
         if rec["closing_line"]:                  # the status comment of the finished turn shrinks to one line
@@ -376,7 +410,7 @@ class Bridge:
             count = len(self.workers(rec, rec["began"]))
             line = ("✓ " if kind == "done" else "⏸ ") + clock_text(rec["began"]) + "–" + clock_text(self.clock())
             rec["closing_line"] = [rec["status_comment"], line + (f" · Worker: {count}" if count else "")]
-        rec.update(status="waiting", kind=kind, status_comment=None, status_text="")
+        rec.update(status="waiting", kind=kind, status_comment=None, status_text="", who="owner")
         self.queue(rec, text, "waiting", notify=True, result=True)      # saves both together
         self.log(f"card {card_id}: turn ended ({kind})")
         for kind_ in ("out", "err", "pid"):
@@ -407,8 +441,10 @@ class Bridge:
         """Bring the state of one card up to date. Returns the time of the triggering comment if a master is to start, otherwise None."""
         card_id, done = str(card["id"]), card["column"] == self.config.values["board.column.done"]
         rec = self.cards.get(card_id)
+        if rec is not None and rec["status"] == "part":
+            return self.look_at_part(card, rec)
         if rec is None:
-            if done:
+            if done or card.get("is_part"):      # a subtask never starts a master of its own
                 return None
             rec = self.cards[card_id] = new_record()
         if rec["status"] == "gone":
@@ -461,7 +497,8 @@ class Bridge:
             else:
                 self.queue(rec, "The session was closed at the computer. A comment continues it.", "waiting", notify=True)
         if rec["status"] == "new":
-            if board.approval({"seen": rec["seen"]}, comments, self.owner):
+            fresh = [c for c in comments if c["id"] > rec["handled"]]      # a repeated card needs a new approval
+            if board.approval({"seen": rec["seen"]}, fresh, self.owner):
                 rec["ready"] = mine[-1]["time"]
             elif mine and is_word(mine[-1]["text"], board.APPROVAL_WORDS):
                 self.note(rec, "changed:" + current, "The card was changed after your approval. Please approve it again.", None)
@@ -474,21 +511,62 @@ class Bridge:
         elif mine:
             closes = len(mine) == 1 and mine[0]["id"] > rec["result_comment"] and is_word(mine[0]["text"], board.APPROVAL_WORDS)
             if rec["status"] == "waiting" and rec["kind"] == "done" and closes:
-                rec.update(status="done", handled=mine[0]["id"])
-                self.queue(rec, column="done")
+                self.finish(card, rec, mine[0]["id"])
             else:
                 rec["ready"] = mine[-1]["time"]
         elif done and rec["status"] == "waiting":
-            rec["status"] = "done"           # the owner moved it there
-            self.save()
+            self.finish(card, rec, rec["handled"])     # the owner moved it there
         self.flush(card_id, rec)
         return rec["ready"]
+
+    def look_at_part(self, card, rec):
+        """A subtask only shows a worker; comments belong on the main card."""
+        self.flush(str(card["id"]), rec)
+        if card["updated"] != rec["updated"]:
+            rec["updated"] = card["updated"]
+            if any(c["author_id"] == self.owner for c in self.client.comments(card["id"])):
+                self.note(rec, "part", f"This card only shows a worker. Please comment on the main card: {board.card_link(self.config, rec['parent'])}")
+                self.flush(str(card["id"]), rec)
+
+    def parts(self):
+        """Take over the state of the workers into their subtasks."""
+        for rec in self.cards.values():
+            if rec["status"] != "part" or rec["kind"] == "closed":
+                continue
+            parent = self.cards.get(rec["parent"])
+            info = task_control.read_run_json(task_control.run_json_path(rec["folder"], rec["worker"])) or {}
+            state = info.get("status") if _changed(task_control.run_json_path(rec["folder"], rec["worker"])) >= rec["began"] else None
+            if state in ("running", "waiting") and rec["kind"] != "working":
+                rec.update(kind="working", who="bot")
+                rec["fields"].setdefault("start_date", board_time(self.clock()))
+                self.queue(rec, column="in_progress")
+            elif state == "DONE":
+                rec.update(kind="closed", who="nobody")
+                rec["fields"].update(percent_done=1, end_date=board_time(self.clock()))
+                self.queue(rec, column="done")
+            elif parent is None or parent["status"] in ("done", "gone") or parent["session"] != rec["session"]:
+                rec.update(kind="closed", who="nobody")
+                self.queue(rec, "Not finished: the main card was closed.", "done")
+
+    def finish(self, card, rec, handled):
+        """The owner closed the card. A repeating one starts over: new session, new approval, dates moved by the board."""
+        if card.get("repeats"):
+            title, usage_seen, starts, calm = rec["title"], rec["usage_seen"], rec["starts"], rec["calm"]
+            keep = {"hash": rec["hash"], "seen": rec["seen"], "updated": rec["updated"], "title": title, "usage_seen": usage_seen, "starts": starts, "calm": calm}
+            rec.clear()
+            rec.update({**new_record(), **keep, "handled": handled, "ended": True, "fields": {"percent_done": 0}})
+            self.queue(rec, "Finished. This card repeats: the next round needs a new \"ok\".")
+        else:
+            rec.update(status="done", handled=handled)
+            rec["fields"].update(percent_done=1, end_date=board_time(self.clock()))
+            self.queue(rec, column="done")
 
     def project(self, card):
         """Folder for a card: the name on a line `Projekt: …`/`Project: …`, or the only one configured. None if unclear."""
         names = [line.split(":", 1)[1].strip() for line in card["text"].split("\n")
                  if ":" in line and line.split(":", 1)[0].strip().lower() in ("projekt", "project")]
         known = self.config.board_projects
+        names = names or [label for label in card.get("labels") or [] if label in known]
         if len(names) == 1:
             return known.get(names[0])
         return next(iter(known.values())) if not names and len(known) == 1 else None
@@ -501,10 +579,13 @@ class Bridge:
             return False                     # the next look handles it
         comments = [c for c in self.client.comments(int(card_id)) if not is_usage(c["text"])]
         mine = [c for c in comments if c["author_id"] == self.owner and c["id"] > rec["handled"]]
-        if not mine or (rec["status"] == "new" and not board.approval({"seen": rec["seen"]}, comments, self.owner)):
+        if not mine or (rec["status"] == "new" and not board.approval({"seen": rec["seen"]}, [c for c in comments if c["id"] > rec["handled"]], self.owner)):
             rec["calm"] = 0
             return False
         now = self.clock()
+        if rec["status"] == "new" and later(card.get("start"), now):
+            self.note(rec, f"start:{card['start']}:{mine[-1]['id']}", "Approved. It begins at the start date of the card.")
+            return False
         starts = [t for t in rec["starts"] if now - t < DAY]
         if len(starts) >= self.config.values["board.max_turns"]:
             self.note(rec, f"turns:{mine[-1]['id']}", f"Limit reached: {len(starts)} starts within 24 hours (board.max_turns). "
@@ -526,7 +607,9 @@ class Bridge:
         prompt = self.prompt(card, rec, mine_texts, first)
         # Saved before the start: if anything breaks from here on, the card counts as running and is never started a second time.
         rec.update(status="running", kind="", session=rec["session"] or str(uuid.uuid4()), folder=folder, handled=mine[-1]["id"], carry=[], ready=None,
-                   began=now, starts=starts + [now], sent=text_hash(card), status_comment=None, status_text="", rules=True, quota_asked=0)
+                   began=now, starts=starts + [now], sent=text_hash(card), status_comment=None, status_text="", rules=True, quota_asked=0, who="bot")
+        if not card.get("start"):
+            rec["fields"]["start_date"] = board_time(now)
         rec["outbox"].append({"comments": [], "column": "in_progress", "notify": False, "result": False})
         self.save()
         for old in (*(self.file(rec, kind) for kind in ("out", "err", "pid")), self.steps_file(card_id, rec)):
@@ -567,7 +650,7 @@ class Bridge:
 
     def prompt(self, card, rec, texts, first):
         texts = rec["carry"] + texts
-        rules = RULES.replace("{steps}", str(self.steps_file(card["id"], rec)))
+        rules = RULES.replace("{steps}", str(self.steps_file(card["id"], rec))).replace("{orchestra}", str(REPO / "bin/orchestra"))
         if first:
             notes = [t for t in texts if not is_word(t, board.APPROVAL_WORDS)]
             parts = [rules, f"# The user's task\n{card['title']}\n\n{card['text']}".rstrip()]
@@ -584,6 +667,10 @@ class Bridge:
             if rec["status"] not in ("running", "desk") or rec["outbox"]:
                 continue
             text = self.overview(card_id, rec)
+            marks = [line[0] for line in text.split("\n")[1:] if line[:1] in STEP_MARKS.values()]
+            percent = round(marks.count("✓") / len(marks), 2) if marks else None
+            if percent is not None and min(percent, 0.95) != rec["percent"]:       # 100 % only when the owner closes the card
+                rec["percent"] = rec["fields"]["percent_done"] = min(percent, 0.95)
             if text == rec["status_text"]:
                 continue
             if rec["status_comment"]:
@@ -618,7 +705,9 @@ class Bridge:
             return
         present, ready = {str(c["id"]) for c in cards}, []
         for card_id, rec in self.cards.items():
-            if card_id not in present and rec["status"] != "gone":
+            if card_id not in present and rec["status"] == "part":
+                rec.update(kind="closed", outbox=[], fields={}, who=None)      # stays a subtask, whatever happens to the card
+            elif card_id not in present and rec["status"] != "gone":
                 if rec["status"] == "running":
                     self.end(card_id, rec, "The card is gone.")
                 rec.update(status="gone", outbox=[])
@@ -627,10 +716,11 @@ class Bridge:
             try:
                 since = self.look(card)
                 if since:
-                    ready.append((since, str(card["id"])))
+                    due = board._parse_time(card["due"]) if card.get("due") else float("inf")
+                    ready.append((-(card.get("priority") or 0), due, since, str(card["id"])))
             except (board.BoardError, ValueError, OSError, subprocess.SubprocessError) as exc:
                 self.log(f"card {card['id']}: {exc}")
-        for _, card_id in sorted(ready):
+        for *_, card_id in sorted(ready):
             if sum(r["status"] == "running" for r in self.cards.values()) >= self.config.values["board.max_masters"]:
                 break
             try:
@@ -638,10 +728,14 @@ class Bridge:
                 self.flush(card_id, self.cards[card_id])
             except (board.BoardError, ValueError, OSError, subprocess.SubprocessError) as exc:
                 self.log(f"card {card_id}: {exc}")
+        self.parts()
         try:
             self.progress()
         except board.BoardError as exc:
             self.log(f"board: {exc}")
+        for card_id, rec in self.cards.items():
+            if rec["status"] != "gone":
+                self.show(card_id, rec)
         self.save()
 
     def close(self):
@@ -658,6 +752,15 @@ class Bridge:
                     self.log(f"card {card_id}: {exc} (posted at the next start)")
         finally:
             os.close(fd)
+
+
+def board_time(moment):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(moment))
+
+
+def later(value, now):
+    """Is this date of the board (None: not set) still to come?"""
+    return bool(value) and board._parse_time(value) > now
 
 
 def clock_text(moment):
@@ -712,12 +815,14 @@ def _check_connectable(bridge, card, rec, session_id):
     if card["column"] == bridge.config.values["board.column.done"]:
         raise CommandError(f"card {card['id']} is in the Done column")
     if rec is not None:
+        if rec["status"] == "part":
+            raise CommandError(f"card {card['id']} is a subtask: use the main card {rec['parent']}")
         if rec["status"] == "running":
             raise CommandError(f"card {card['id']} is running as a board master; stop it first (comment \"stop\")")
         if rec["session"] and rec["session"] != session_id:
             raise CommandError(f"card {card['id']} belongs to another session ({rec['session']})")
     for other_id, other in bridge.cards.items():
-        if other.get("session") == session_id and str(other_id) != str(card["id"]):
+        if other.get("session") == session_id and other["status"] != "part" and str(other_id) != str(card["id"]):
             raise CommandError(f"the session {session_id} is already connected with card {other_id}")
 
 
@@ -733,7 +838,7 @@ def _connect(config, status_, column, text, client, card_id, title, session_id, 
     fd = acquire_state_lock(bridge.folder)
     try:
         bridge.cards = load_state(bridge.path)
-        connected = next((i for i, r in bridge.cards.items() if r["session"] == session_id and r["status"] != "gone"), None)
+        connected = next((i for i, r in bridge.cards.items() if r["session"] == session_id and r["status"] not in ("gone", "part")), None)
         if card_id is None and connected:
             card_id = connected
         if card_id is None:
@@ -787,6 +892,42 @@ def handover(config, client=None, text=None, text_file=None, card_id=None, title
     return 0
 
 
+def subtask(config, title, worker, priority=0, client=None, session_id=None, folder=None):
+    """`orchestra board subtask "<title>" --task <worker task>`: run by the master of a card; shows one worker as a subtask."""
+    session_id = _session_id(session_id)
+    if not title.strip():
+        raise CommandError("the subtask needs a title")
+    if not 0 <= priority <= 5:
+        raise CommandError("priority: 1 (low) to 5 (urgent)")
+    client = client or board.Client(config)
+    bridge = Bridge(config, client=client, folder=folder)
+    fd = acquire_state_lock(bridge.folder)
+    try:
+        bridge.cards = load_state(bridge.path)
+        parent = next((i for i, r in bridge.cards.items() if r["session"] == session_id and r["status"] in ("running", "desk")), None)
+        if parent is None:
+            raise CommandError("this session has no card on the board")
+        known = next((i for i, r in bridge.cards.items() if r["status"] == "part" and r["kind"] != "closed" and r["session"] == session_id
+                      and r["worker"] == worker), None)
+        if known:
+            print(f"Task {worker} is already shown as card {known}.")
+            return 0
+        card_id = client.create_card(title.strip()[:200])
+        rec = bridge.cards[str(card_id)] = {**new_record(), "status": "part", "title": title.strip()[:200], "session": session_id, "parent": parent,
+                                            "worker": worker, "folder": bridge.cards[parent]["folder"], "began": time.time()}
+        if priority:
+            rec["fields"]["priority"] = priority
+        bridge.save()                            # known from here on: it can never count as a card of its own
+        client.make_part(parent, card_id)
+        bridge.queue(rec, column="approved")
+        bridge.flush(str(card_id), rec)
+        bridge.show(str(card_id), rec)
+    finally:
+        release_state_lock(fd)
+    print(f"Subtask {card_id} shows task {worker}.")
+    return 0
+
+
 def take(config, client=None, card_id=None, folder=None):
     """`orchestra board take <card id>`: continue the card's session in this terminal instead of the bridge."""
     client = client or board.Client(config)
@@ -797,6 +938,8 @@ def take(config, client=None, card_id=None, folder=None):
         rec = bridge.cards.get(str(card_id))
         if rec is None or not rec.get("session"):
             raise CommandError(f"card {card_id} has no session: `orchestra board attach` it first")
+        if rec["status"] == "part":
+            raise CommandError(f"card {card_id} is a subtask: use the main card {rec['parent']}")
         if rec["status"] == "running":
             raise CommandError(f"card {card_id} runs as a board master: comment \"stop\" or wait until it ends")
         if rec["status"] in ("desk", "leaving") and identity_alive(rec.get("desk_pid"), rec.get("desk_start")):
@@ -908,8 +1051,14 @@ def main(command, config, args=()):
         ap.add_argument("--title")
     if command == "handover":
         ap.add_argument("--text-file", required=True)
+    if command == "subtask":
+        ap.add_argument("title")
+        ap.add_argument("--task", required=True)
+        ap.add_argument("--priority", type=int, default=0)
     given = ap.parse_args(list(args))
     try:
+        if command == "subtask":
+            return subtask(config, given.title, given.task, given.priority)
         if command == "attach":
             return attach(config, card_id=given.card, title=given.title)
         if command == "handover":

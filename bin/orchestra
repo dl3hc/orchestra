@@ -24,6 +24,7 @@
 #   orchestra board status          one line per card the bridge knows: status, title, session
 #   orchestra board attach [<id>]   run by a master at the computer: show this session's progress on a card (--title "…": new card)
 #   orchestra board handover [<id>] --text-file <file|->   hand the open session over to the board; it goes on there after /exit
+#   orchestra board subtask "…" --task <name>   run by the master of a card: show one of its workers as a subtask (--priority 1-5)
 #   orchestra board take <id>       continue the session of a card in this terminal
 #   orchestra scout <task> <brief|@file>   explore code read-only: files, interfaces, risks, suggested split
 #   orchestra scout --project       write .orchestra/overview.md, which every later worker reads first

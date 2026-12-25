@@ -129,6 +129,20 @@ def _labels(task):
     return [x["title"] for x in labels]
 
 
+def _moment(value):
+    """A date field as a board time string, or None: the board stores "not set" as the year 1."""
+    return value if isinstance(value, str) and value and not value.startswith("0001-") else None
+
+
+def _fields(task):
+    """The fields for planning, the same for a card from the list and one read directly."""
+    return {"priority": task.get("priority") or 0, "percent": task.get("percent_done") or 0,
+            "start": _moment(task.get("start_date")), "due": _moment(task.get("due_date")), "end": _moment(task.get("end_date")),
+            "repeats": bool(task.get("repeat_after")) or (task.get("repeat_mode") or 0) == 1,
+            "assignees": [x.get("id") for x in task.get("assignees") or [] if isinstance(x, dict)],
+            "is_part": bool((task.get("related_tasks") or {}).get("parenttask"))}
+
+
 class Client:
     """Small Vikunja client: cards, comments, columns. Every answer is read to the end, every page is fetched."""
 
@@ -147,6 +161,8 @@ class Client:
             with self.opener.open(req, timeout=self.time_limit) as answer:
                 body = answer.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as exc:
+            if exc.code == 304:                  # PATCH: the fields have these values already
+                return None
             raise BoardError(self._http_sentence(exc)) from None
         except urllib.error.URLError as exc:
             reason = getattr(exc.reason, "strerror", None) or str(getattr(exc, "reason", exc))
@@ -257,6 +273,7 @@ class Client:
                         "creator_id": creator.get("id") if isinstance(creator, dict) else None,
                         "created": task.get("created"),
                         "updated": task.get("updated"),
+                        **_fields(task),
                     })
             if not full_page:
                 return cards
@@ -298,7 +315,23 @@ class Client:
         if not isinstance(task, dict) or task.get("id") != task_id:
             raise BoardError(f"unexpected answer from {self.url}: card {task_id} could not be read")
         return {"id": task_id, "title": task.get("title") or "", "text": html_to_text(task.get("description") or ""),
-                "labels": _labels(task)}
+                "labels": _labels(task), **_fields(task)}
+
+    def set_fields(self, task_id, **fields):
+        """Change only the named fields (percent_done, start_date, end_date, done, …).
+        Never through POST /api/v1/tasks/{id}: that resets every field that is not sent, the description included."""
+        self._open(urllib.request.Request(f"{self.url.rstrip('/')}/api/v2/tasks/{int(task_id)}", data=json.dumps(fields).encode("utf-8"),
+                                          method="PATCH", headers={"Content-Type": "application/merge-patch+json"}))
+
+    def make_part(self, parent_id, task_id):
+        """Show the card task_id as a subtask of parent_id."""
+        self._put(f"/tasks/{parent_id}/relations", {"other_task_id": int(task_id), "relation_kind": "subtask"})
+
+    def assign(self, task_id, user_id):
+        self._put(f"/tasks/{task_id}/assignees", {"user_id": user_id})
+
+    def unassign(self, task_id, user_id):
+        self._open(urllib.request.Request(f"{api_base(self.url)}/tasks/{task_id}/assignees/{user_id}", method="DELETE"))
 
     def add_comment(self, task_id, text):
         """Write a comment; returns its id."""
@@ -512,10 +545,10 @@ def main(argv):
         return check(config, brief="--brief" in args[1:])
     if args[:1] == ["setup"]:
         return setup(config)
-    if args[:1] and args[0] in ("run", "status", "attach", "handover", "take"):
+    if args[:1] and args[0] in ("run", "status", "attach", "handover", "take", "subtask"):
         import board_service
         return board_service.main(args[0], config, args[1:])
-    print("usage: orchestra board [check | setup | run | status | attach | handover | take]", file=sys.stderr)
+    print("usage: orchestra board [check | setup | run | status | attach | handover | take | subtask]", file=sys.stderr)
     return 2
 
 

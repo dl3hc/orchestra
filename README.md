@@ -200,6 +200,12 @@ lists its cards. More settings: `interval`, `max_masters`, `turn_minutes`, `max_
   `Projekt: <name>`.
 - **Work:** questions and results appear as comments and the card moves to "Waiting for you". Any comment of yours continues the same session,
   `stop` ends the current turn. After a finished result `ok` closes the card; a later comment opens it again.
+- **Fields:** priority and due date decide what starts first, before the start date nothing begins. The bridge fills in assignee (the bot while it works, you
+  when the card waits for you), progress (from the steps), an empty start date and the end date. A label with the name of a project works like the `Projekt:`
+  line. A repeating card opens again after your `ok` with new dates; every round needs its own approval. The token also needs the right to create and
+  delete assignees.
+- **Subtasks:** if a card needs several workers, the master shows each as a subtask with its priority; the bridge moves it along with the worker.
+  An `ok` there starts nothing, comments belong on the main card. The token needs the right to create task relations for this.
 - **Progress:** one comment per turn, updated in place: at most five steps in plain words and the number of workers. It shrinks to one line at the end.
 - **Claude quota:** every result shows it, the comment `usage` asks for it (uses up nothing). From `quota_percent` (80) of the 5 hours or the week on,
   or if it cannot be read, nothing starts without another `ok`. It is checked before a turn, not during it.

@@ -99,7 +99,7 @@ class FakeClient:
             return dict(self.card_override[task_id])
         for c in self.cards_list:
             if c["id"] == task_id:
-                return dict(c)
+                return {**c, "assignees": sorted(getattr(self, "who", {}).get(task_id, ()))}
         raise board.BoardError(f"card {task_id} not found")
 
     def comments(self, task_id):
@@ -125,6 +125,19 @@ class FakeClient:
         self.calls.append("move_card")
         self._boom("move_card")
         self.moved.append((task_id, bucket_id))
+
+    def set_fields(self, task_id, **fields):
+        self.fields = getattr(self, "fields", []) + [(task_id, fields)]
+
+    def assign(self, task_id, user_id):
+        self.who = getattr(self, "who", {})
+        self.who.setdefault(task_id, set()).add(user_id)
+
+    def unassign(self, task_id, user_id):
+        self.who[task_id].discard(user_id)
+
+    def current_user(self):
+        return {"id": 99, "username": "bot"}
 
     def kanban_view(self):
         self.calls.append("kanban_view")
