@@ -18,9 +18,10 @@ Everything is visible, you can take over at any time, and it survives SSH discon
 | Role | Who | Tasks |
 |---|---|---|
 | **Master** | Claude (Frontier) | planning, architecture and design, heavy reasoning, **review and approval of every worker result**, writing memory |
-| `coder` | OpenCode + qwen4_64k | clearly specified code tasks, including tests |
-| `researcher` | OpenCode + qwen4_64k | online research with sources |
-| `worker` | OpenCode + qwen4_64k | simpler tasks (analysis, docs, scripts) |
+| `read` | OpenCode + local model | analysis of code, logs and documents, changes nothing |
+| `research` (`researcher`) | OpenCode + local model | online research with sources |
+| `write` (`worker`) | OpenCode + local model | simpler tasks (docs, scripts, changes) |
+| `coder` | OpenCode + local model | clearly specified code tasks, including tests |
 
 ## Quick start
 ```bash
@@ -179,15 +180,112 @@ A project only needs its own `CLAUDE.md` if it has **project-specific** conventi
 ## Configuration: which file for what
 | What to change? | File |
 |---|---|
-| Model of a role, role description | `config/opencode/agents/<role>.md` (line `model:`) |
-| New role | new file `config/opencode/agents/<name>.md` |
+| Which model a profile uses, providers, cloud models | `~/.config/orchestra/config.toml`, see "Models and providers" |
+| Role description and permissions | `config/opencode/agents/<role>.md` |
 | Worker prompts: rules for all (handoff, limits) | `config/opencode/AGENTS.md` |
 | Addresses of this machine, mode, worker limits | `~/.config/orchestra/orchestra.env` (created by install.sh) and `~/.config/orchestra/config.toml` (created by `orchestra init`) |
-| Forbidden commands, model context limit, MCP tools | `config/opencode/opencode.jsonc` (template, then `install.sh`) |
+| Forbidden commands, model context limit, MCP tools | `config/opencode/opencode.jsonc` (template, then `orchestra config apply`) |
 | Master prompt: workflow, review duty, approvals | `config/claude/master.md` (default), `config/claude/skills/orchestra/SKILL.md` (`--full` and `/orchestra`) |
 | Memory rules / memory hooks | `config/claude/rules/memory/` / `config/claude/memory-hooks.json` |
 | Key bindings, notifications | `config/herdr/config.toml` |
 | GitHub PR review (PR-Agent with Claude) | `config/github/` → copy into the target repo |
+
+### Models and providers
+Every worker runs with a **profile** that sets its permissions. The profile leads to a model, the model to a provider:
+
+| Profile | May | Short name |
+|---|---|---|
+| `read` | read and analyze; edits only in `.orchestra/` | |
+| `research` | the same, plus web search | `researcher` |
+| `write` | change files | `worker`, `coder` (with coding rules) |
+
+The edit tool is blocked for `read` and `research`; shell commands are not. If files of a git project still changed,
+the run counts as failed (exit 3); nothing is discarded. If another worker ran at the same time, it is only a warning.
+
+Without the following sections everything uses `workers.model` on the Ollama server. They are only valid in your
+own `~/.config/orchestra/config.toml`; a project file cannot set providers, models, keys or the memory.
+
+```toml
+# Ollama: exists already as provider "ollama" (address: services.ollama)
+[models.qwen]
+provider = "ollama"
+name = "qwen4_64k:latest"
+context = 65536                # must match num_ctx of the variant
+
+# A local server with the OpenAI interface (llama.cpp, vLLM, LM Studio)
+[providers.gpu-box]
+type = "openai-compatible"
+url = "http://192.168.1.20:8000/v1"
+
+[models.local-coder]
+provider = "gpu-box"
+name = "my-model"
+context = 131072
+
+# A cloud provider: costs money, and briefs and the files read are sent there
+[providers.cloud]
+type = "anthropic"             # or openai-compatible
+url = "https://api.anthropic.com/v1"
+key_file = "~/.config/orchestra/keys/cloud"   # only the key, chmod 600
+max_parallel = 3               # own slots, does not wait for the graphics card
+
+[models.big]
+provider = "cloud"
+name = "<model name of the provider>"
+context = 200000
+output = 32000                 # tokens per answer
+compaction_buffer = "15%"      # reserve at which OpenCode summarizes
+compaction_keep = 12000        # tokens kept verbatim afterwards
+
+[profiles]
+write = "qwen"
+read = "big"
+
+[workers]
+max_tokens_per_run = 500000    # ends a run that used more (0 = no limit)
+```
+
+```bash
+orchestra model list                 # models, provider (local or cloud), profiles
+orchestra model test big             # server reachable, model listed, tool use works (real call)
+orchestra model use read big         # change a profile and apply it
+orchestra run write t1 "…" --model big   # only this run
+orchestra memory test                # connection, tools, search; writes nothing
+orchestra memory set <url|none>      # change the memory everywhere
+```
+
+`worker` and `coder` follow `write`, `researcher` follows `research`, unless they have their own entry. The older form
+(`workers.model`, `workers.context`, `workers.roles.*.model`) keeps working; `orchestra config migrate` writes it as
+`[models]` and `[profiles]` and keeps a backup.
+
+Orchestra never switches from a local to a cloud model on its own. `orchestra config check` reports broken
+references, readable key files, and compaction values that cannot work.
+
+### Teams
+For one goal the master can describe several workers in a file. The program checks it without a model and then runs it:
+
+```json
+{"name": "config", "goal": "All modules load settings through the new module.",
+ "workers": [
+   {"name": "explore", "profile": "read", "brief": "Find all modules that load settings, with their test file.",
+    "result": "places.json", "fields": {"file": "text", "test": "text"}, "check": "python3 -m json.tool {result}"},
+   {"name": "convert", "profile": "write", "for_each": "explore", "brief": "Convert {item.file} to the new module.",
+    "check": "python3 -m pytest -q {item.test}"},
+   {"name": "review", "profile": "read", "after": ["convert"], "brief": "Look for changed behavior.",
+    "result": "findings.md", "check": "test -s {result}"}]}
+```
+
+```bash
+orchestra team check team.json            # names every mistake by field: profiles, circles, missing checks, …
+orchestra team run team.json              # one report at the end; --continue keeps finished, unchanged workers
+orchestra scout t1 "Where is … decided?"  # explore read-only; every file:line in the answer is checked
+orchestra scout --project                 # .orchestra/overview.md, read by every later worker of the project
+orchestra split t1                        # propose two to four parts for a task that was too large; --start runs them
+```
+
+`for_each` starts one worker per element of a checked result list. Values only reach a check command if they are plain
+names; anything with a shell meaning stops the team. Workers that write run one after the other. At most 30 workers
+(`workers.max_per_team`). Whether teams beat single tasks has not been measured yet, so they are an option, not the default.
 
 ### config.toml: example
 `orchestra init` creates `~/.config/orchestra/config.toml` (at most five questions, each with a suggestion;

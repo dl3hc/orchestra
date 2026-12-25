@@ -7,20 +7,30 @@
 #                                   start Claude Code as the master: lean (own prompt, only Bash/Read/Edit/Write
 #                                   and memory, saves quota) or with --full in its complete form
 #   orchestra worker <role> <task> <brief|@file> [--cwd DIR]
-#                                   start a local worker (OpenCode): role = coder | worker | researcher
+#                                   start a local worker (OpenCode): role = read | research | write (permission profiles)
+#                                   or the short names coder | worker | researcher
 #   orchestra run <role> <task> <brief|@file> [--check "<command>"] [--retries N] [--timeout S]
-#                                   [--after <task>[,<task>]]
+#                                   [--after <task>[,<task>]] [--model <model>]
 #                                   start a worker, wait, run the optional acceptance command (on failure
 #                                   restart automatically with feedback in the brief), print exactly one
 #                                   short report. --after waits for the predecessor tasks of the
 #                                   same project (starts only if all of them are DONE).
 #                                   Exit: 0 DONE, 1 FAILED, 2 BLOCKED, 3 acceptance failed,
 #                                   4 timeout, 5 cancelled, 6 skipped (--after: predecessor not DONE)
+#   orchestra team check|run <team.json> [--continue]
+#                                   several workers for one goal (format: tools/team.py); check uses no model
+#   orchestra scout <task> <brief|@file>   explore code read-only: files, interfaces, risks, suggested split
+#   orchestra scout --project       write .orchestra/overview.md, which every later worker reads first
+#   orchestra split <task> [--start]   split a task that was too large into two to four workers
 #   orchestra wait <task> [timeout_s]   wait until the worker is done, blocked or crashed
 #   orchestra watch <task>          follow the output of a worker live (also without a Herdr pane)
 #   orchestra status                one sentence per task: waiting, running (since when) or result
 #   orchestra init [--yes] [--profil klein|mittel|groß]  create the settings with a few questions
-#   orchestra config [show|check|apply]  show settings with their origin, check them, apply them to the OpenCode configuration
+#   orchestra config [show|check|apply|migrate]  show settings with their origin, check them, apply them to the OpenCode configuration,
+#                                   write older model settings in the new form
+#   orchestra model [list | test <model> | use <profile> <model>]
+#                                   models with provider and profile; test checks server and tool use with a real call
+#   orchestra memory [test | set <url|none>]  check the long-term memory (read-only) or change its address everywhere
 #   orchestra mode [sparsam|ausgewogen|schnell]  show or change the master's mode for this project
 #   orchestra stats [--session ID] [--task NAME] [--json]  runs and metrics from the run log
 #   orchestra improve [--session ID] [--nur-messen]  compare a session with the targets in self-improvement.md and
@@ -81,11 +91,12 @@ case "$cmd" in
     ;;
 
   worker)
-    [ $# -ge 3 ] || die "usage: orchestra worker <coder|worker|researcher> <task> <brief|@file> [--cwd DIR]"
+    [ $# -ge 3 ] || die "usage: orchestra worker <read|research|write|coder|worker|researcher> <task> <brief|@file> [--cwd DIR]"
     role="$1"; task="$2"; brief="$3"; shift 3
     cwd="$PWD"
     [ "${1:-}" = "--cwd" ] && cwd="$2"
     [[ "$task" =~ ^[a-z0-9][a-z0-9_-]{0,40}$ ]] || die "task name: only a-z 0-9 _ - (max 41 characters)"
+    [[ "$role" =~ ^[a-z]+$ ]] || die "unknown profile: $role"      # becomes part of a shell command below
     config get workers.model >/dev/null || die "configuration is invalid (orchestra config check)"
     dir="$cwd/.orchestra/$task"; mkdir -p "$dir"
     if [[ "$brief" == @* ]]; then cp "${brief#@}" "$dir/task.md"; else printf '%s\n' "$brief" > "$dir/task.md"; fi
@@ -122,7 +133,7 @@ case "$cmd" in
     # Orchestrated single run: start a worker (like worker, also with a Herdr pane), wait
     # (like wait), optional acceptance command with restarts, exactly one short report on stdout.
     # All the logic from waiting onwards lives in tools/run_report.py.
-    [ $# -ge 3 ] || die "usage: orchestra run <coder|worker|researcher> <task> <brief|@file> [--check \"<command>\"] [--output <file>] [--retries N] [--timeout S] [--after <task>[,<task>]]"
+    [ $# -ge 3 ] || die "usage: orchestra run <read|research|write|coder|worker|researcher> <task> <brief|@file> [--check \"<command>\"] [--output <file>] [--retries N] [--timeout S] [--after <task>[,<task>]] [--model <model>]"
     role="$1"; task="$2"; brief="$3"; shift 3
     [[ "$task" =~ ^[a-z0-9][a-z0-9_-]{0,40}$ ]] || die "task name: only a-z 0-9 _ - (max 41 characters)"
     cwd="$PWD"
@@ -189,6 +200,22 @@ case "$cmd" in
     exec python3 "$repo/tools/orch_config.py" "$@"
     ;;
 
+  team)
+    exec python3 "$repo/tools/team.py" "$@"
+    ;;
+
+  scout|split)
+    exec python3 "$repo/tools/team.py" "$cmd" "$@"
+    ;;
+
+  model)
+    exec python3 "$repo/tools/models.py" "$@"
+    ;;
+
+  memory)
+    exec python3 "$repo/tools/memory_service.py" "$@"
+    ;;
+
   mode)
     exec python3 "$repo/tools/master_mode.py" "$@"
     ;;
@@ -230,16 +257,16 @@ case "$cmd" in
     [ -z "$messages" ] || printf '      %s\n' "$messages"
     if [ "$MEMORY_URL" = none ]; then echo "  – Memory off (services.memory)"
     else
-      code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$MEMORY_URL" || true)   # || true: otherwise set -e ends the script if the server is not reachable
-      [[ "$code" =~ ^(200|307|400|405|406)$ ]] && ok "Memory MCP $MEMORY_URL" || no "Memory MCP $MEMORY_URL not reachable (HTTP $code)"
+      memory_result="$(python3 "$repo/tools/memory_service.py" test 2>&1 >/dev/null || true)"
+      [ -z "$memory_result" ] && ok "Memory MCP $MEMORY_URL" || no "Memory MCP $MEMORY_URL: ${memory_result#✗ }"
     fi
     if [ "$SEARCH_URL" = none ]; then echo "  – Web search off (services.search) — the researcher only uses webfetch"
     else curl -fsS -m 8 "$SEARCH_URL/search?q=test&format=json" >/dev/null 2>&1 \
       && ok "SearXNG $SEARCH_URL (JSON API)" || no "SearXNG $SEARCH_URL not reachable — the researcher then only has webfetch (set up: install.sh --searxng local)"; fi
     [ -e "$HOME/.claude/skills/orchestra/SKILL.md" ] && ok "Claude skill /orchestra" || no "Claude skill /orchestra is missing"
     [ -e "$HOME/.config/opencode/agents/coder.md" ] && ok "OpenCode roles" || no "OpenCode roles are missing"
-    oc="$HOME/.config/opencode/opencode.jsonc"
-    if [ -f "$oc" ] && ! grep -q '{env:\|__[A-Z]*_URL__' "$oc"; then ok "OpenCode configuration with fixed addresses"
+    oc="${XDG_CONFIG_HOME:-$HOME/.config}/opencode/opencode.jsonc"
+    if [ -f "$oc" ] && ! grep -q '{env:\|__[A-Z_]*__' "$oc"; then ok "OpenCode configuration with fixed addresses"
     else no "OpenCode configuration is missing or contains placeholders/{env:…} — run install.sh again"; fi
     # A real short call to OpenCode: only a real start shows cold start errors (e.g. "Unsupported
     # package") and a broken configuration on disk. --standalone is intended: without the flag the
@@ -249,72 +276,7 @@ case "$cmd" in
     if command -v opencode >/dev/null && ! is_windows_program opencode; then
       tmo="${ORCHESTRA_DOCTOR_TIMEOUT:-120}"   # seconds, can be overridden by the environment variable
       echo "  – Short OpenCode call (can take up to ${tmo} s)…"
-      oc_line="$(python3 - "$tmo" <<'PY' 2>/dev/null || true
-import os, re, shutil, signal, subprocess, sys, tempfile, time
-try:
-    timeout = float(sys.argv[1])
-except (IndexError, ValueError):
-    timeout = 120.0
-ansi = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
-
-def clean(text):
-    return [ansi.sub("", l).strip() for l in text.splitlines()]
-
-# Fresh empty temp folder as cwd: OpenCode should not find a project configuration.
-tmp = tempfile.mkdtemp(prefix="orchestra-doctor-")
-out_f, err_f = os.path.join(tmp, "stdout"), os.path.join(tmp, "stderr")
-start = time.monotonic()
-timed_out = False
-rc = None
-try:
-    with open(out_f, "wb") as so, open(err_f, "wb") as se:
-        proc = subprocess.Popen(
-            ["opencode", "run", "--standalone", "--agent", "worker", "Answer only with OK"],
-            stdin=subprocess.DEVNULL, stdout=so, stderr=se, cwd=tmp,
-            start_new_session=True,   # own process group: on timeout the whole group is ended
-        )
-        try:
-            rc = proc.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            for sig in (signal.SIGTERM, signal.SIGKILL):
-                try:
-                    os.killpg(proc.pid, sig)
-                except OSError:
-                    break
-                time.sleep(0.3)
-            try:
-                rc = proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                pass
-    stdout_text = open(out_f, encoding="utf-8", errors="replace").read()
-    stderr_text = open(err_f, encoding="utf-8", errors="replace").read()
-except Exception as e:   # e.g. the program is missing: do not abort, only report
-    print("no Short OpenCode call: cannot be run: %s" % e)
-    sys.exit(0)
-finally:
-    shutil.rmtree(tmp, ignore_errors=True)
-elapsed = time.monotonic() - start
-out_lines = [l for l in clean(stdout_text) if l]
-err_lines = [l for l in clean(stderr_text) if l]
-# Success only with exit code 0 AND a stdout line that is exactly "OK" after trimming, without a period.
-if not timed_out and rc == 0 and any(l.rstrip(".").strip() == "OK" for l in out_lines):
-    print("ok Short OpenCode call: OK (%.1f s)" % elapsed)
-    sys.exit(0)
-if timed_out:
-    reason = "no answer after %g s" % timeout
-    if err_lines:
-        reason += "; last stderr line: %s" % err_lines[-1]
-else:
-    reason = next((l for l in err_lines if "Error:" in l), None)
-    if reason is None:
-        reason = (err_lines or out_lines or ["exit code %s" % rc])[-1]
-if "Unsupported package" in stdout_text + stderr_text:
-    reason += " — provider package is missing in opencode.jsonc, run install.sh again"
-print("no Short OpenCode call: " + reason)
-sys.exit(0)
-PY
-)"
+      oc_line="$(python3 "$repo/tools/harness.py" doctor "$tmo" 2>/dev/null || true)"
       case "$oc_line" in
         ok\ *) ok "${oc_line#ok }" ;;
         no\ *) no "${oc_line#no }" ;;

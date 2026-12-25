@@ -43,6 +43,7 @@ def main(argv=None) -> int:
     p.add_argument("--round", required=True, dest="round", help="label of the measurement round")
     p.add_argument("--only", default=None, help="only these cases, comma-separated")
     p.add_argument("--role", default=None, help="force all roles")
+    p.add_argument("--model", default=None, help="model for all cases: a name from [models] or <provider>/<model>")
     p.add_argument("--timeout", type=_positive, default=None, metavar="S",
                    help="time limit per attempt (default: from the case)")
     p.add_argument("--repetitions", type=_positive, default=3, metavar="N", help="default 3")

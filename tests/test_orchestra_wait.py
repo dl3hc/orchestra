@@ -206,5 +206,12 @@ def test_run_passes_args_to_opencode(env, project, procs):
     r = run_wait(project, env)
     assert r.returncode == 0
     args = Path(env["FAKE_ARGS_LOG"]).read_text()
-    assert "run --agent coder --model ollama/qwen4_64k:latest --auto --title t1 --file .orchestra/t1/task.md" in args
+    assert "run --standalone --agent coder --model ollama/qwen4_64k:latest --auto --title t1 --file .orchestra/t1/task.md" in args
     assert f"Task name: {TASK}." in args
+
+
+def test_role_is_never_run_as_shell_code(env, project):
+    r = subprocess.run([ORCHESTRA, "worker", "coder; touch hacked;", TASK, "Brief"], cwd=project, env=env,
+                       capture_output=True, text=True, timeout=30)
+    assert r.returncode == 1 and "unknown profile" in r.stderr
+    assert not (project / "hacked").exists()

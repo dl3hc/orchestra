@@ -16,11 +16,16 @@ Keys (flattened with dots) and defaults:
     workers.context           = 65536
     workers.max_compactions   = 3
     workers.timeout_minutes   = 60
+    workers.max_tokens_per_run = 0       (0 = no limit; ends a run that has used more, meant for paid models)
+    workers.max_per_team      = 30      (workers of one team after expanding for_each)
+    workers.harness           = "opencode"     (program that runs the workers)
     workers.roles.<coder|worker|researcher>.model   (only deviations; otherwise like workers.model)
     services.ollama           = "http://127.0.0.1:11434"
     services.memory           = "http://127.0.0.1:8000/mcp/"   (also "none")
+    services.memory_key_file  = ""       (file with a bearer token, mode 0600)
     services.search           = "http://127.0.0.1:8888"          (also "none")
     ui.herdr                 = "auto"          (auto | none)
+    [providers.*], [models.*], [profiles]      see tools/models.py; only in the user configuration
 
 Order of the sources, the later one wins:
     1. Defaults
@@ -49,6 +54,9 @@ import sys
 import urllib.error
 import urllib.request
 
+import memory_service
+import models
+
 try:
     import tomllib
 except ModuleNotFoundError:  # Python < 3.11: everything still works without config.toml
@@ -56,7 +64,7 @@ except ModuleNotFoundError:  # Python < 3.11: everything still works without con
 
 DEFAULT = "default"
 ENV_FILE = "orchestra.env"
-USER_CONFIG = "nutzer-config"
+USER_CONFIG = "user-config"
 PROJECT_CONFIG = "project-config"
 ENVIRONMENT = "environment"
 INHERITED = "inherited"
@@ -80,7 +88,7 @@ ROLES = ("coder", "worker", "researcher")
 class Key:
     """Description of a configuration key."""
 
-    kind: str                      # "text" | "number" | "choice" | "service"
+    kind: str                      # "text" | "optional" | "number" | "choice" | "service"
     default: object               # default value (None = only a deviation, inherits from workers.model)
     allowed_names: tuple = ()          # for type "choice"
     min: object = None             # for type "number": smallest allowed value
@@ -99,11 +107,15 @@ SCHEMA = {
     "workers.context": Key("number", 65536, min=1),
     "workers.max_compactions": Key("number", 3, min=0),
     "workers.timeout_minutes": Key("number", 60, min=1),
+    "workers.max_tokens_per_run": Key("number", 0, min=0),
+    "workers.max_per_team": Key("number", 30, min=1),
+    "workers.harness": Key("choice", "opencode", allowed_names=("opencode",)),
     "workers.roles.coder.model": Key("text", None),
     "workers.roles.worker.model": Key("text", None),
     "workers.roles.researcher.model": Key("text", None),
     "services.ollama": Key("service", "http://127.0.0.1:11434"),
     "services.memory": Key("service", "http://127.0.0.1:8000/mcp/", allow_none=True),
+    "services.memory_key_file": Key("optional", ""),
     "services.search": Key("service", "http://127.0.0.1:8888", allow_none=True),
     "ui.herdr": Key("choice", "auto", allowed_names=("auto", "none")),
 }
@@ -115,7 +127,10 @@ class Config:
 
     values: dict = dataclasses.field(default_factory=dict)
     origin: dict = dataclasses.field(default_factory=dict)
+    sections: dict = dataclasses.field(default_factory=lambda: {name: {} for name in models.SECTIONS})
     messages: list = dataclasses.field(default_factory=list)  # {"level": "error"|"hint", "key", "text"}
+
+    unreachable: set = dataclasses.field(default_factory=set)   # servers already reported as unreachable
 
     def message(self, level, text, key=None):
         self.messages.append({"level": level, "key": key, "text": text})
@@ -200,11 +215,12 @@ def _flat_toml(file_content, path):
     return flattened, None
 
 
-def _read_config_toml(path, allowed, orch_config):
+def _read_config_toml(path, allowed, orch_config, sections=None):
     """Load and check one config.toml. allowed: function(key) -> bool, which keys may occur.
 
     Evaluates unknown/forbidden keys (message to orch_config), unknown keys with the
     closest valid name, and reports keys that look like credentials (without value).
+    sections: dict that takes the keys of [providers.*], [models.*] and [profiles]; None = not allowed in this file.
     Returned: dict of the valid, allowed values (flattened).
     """
     if not os.path.exists(path):
@@ -227,8 +243,12 @@ def _read_config_toml(path, allowed, orch_config):
             orch_config.message("error", f"{path}: key {name!r} looks like credentials — "
                                      "please do not write them into configuration files (value was not shown)", name)
             continue
+        in_section = name.split(".", 1)[0] in models.SECTIONS
+        if in_section and sections is not None:
+            sections[name] = value
+            continue
         if not allowed(name):
-            if name in SCHEMA:
+            if name in SCHEMA or in_section:
                 # hint only: a foreign project must not be able to slow Orchestra down either
                 orch_config.message("hint", f"{path}: key {name!r} must not be set in this file; ignored", name)
             else:
@@ -281,9 +301,11 @@ def load_config(project=None, env=None):
 
     # 2) user configuration ~/.config/orchestra/config.toml (all keys allowed)
     user_path = user_config_path(env)
-    for name, value in _read_config_toml(user_path, lambda n: n in SCHEMA, orch_config).items():
+    flat_sections = {}
+    for name, value in _read_config_toml(user_path, lambda n: n in SCHEMA, orch_config, flat_sections).items():
         orch_config.values[name] = value
         orch_config.origin[name] = USER_CONFIG
+    orch_config.sections = models.collect(flat_sections, orch_config.message)
 
     # 3) project configuration <project>/.orchestra/config.toml (only PROJECT_ALLOWED)
     if project:
@@ -300,6 +322,9 @@ def load_config(project=None, env=None):
 
     _inherit_from_workers_model(orch_config)
     check_values(orch_config)
+    models.check(orch_config)
+    if orch_config.values["services.memory_key_file"]:
+        models._check_key_file(orch_config, "services.memory_key_file", orch_config.values["services.memory_key_file"])
     return orch_config
 
 
@@ -336,6 +361,9 @@ def check_values(orch_config):
         elif sch.kind == "text":
             if not isinstance(value, str) or not value.strip():
                 orch_config.message("error", f"{name}: {value!r} is not a non-empty text (origin: {origin})", name)
+        elif sch.kind == "optional":
+            if not isinstance(value, str):
+                orch_config.message("error", f"{name}: {value!r} is not a text (origin: {origin})", name)
         elif sch.kind == "choice":
             if value not in sch.allowed_names:
                 orch_config.message("error", f"{name}: {value!r} is not one of {', '.join(map(repr, sch.allowed_names))} (origin: {origin})", name)
@@ -378,68 +406,70 @@ def check_ollama(orch_config, time_limit=5.0):
     - workers.context != num_ctx of the model variant (/api/show) → error
     - server unreachable or num_ctx not given → hint only, no error
     """
-    base = orch_config.values.get("services.ollama")
-    if not isinstance(base, str) or not base.startswith(("http://", "https://")):
-        return orch_config  # invalid address was already reported by check_values
-    model_names = []
-    for name in ("workers.model", "master.model") + tuple(f"workers.roles.{r}.model" for r in ROLES):
-        value = orch_config.values.get(name)
-        if isinstance(value, str) and value.startswith("ollama/"):
-            short = value[len("ollama/"):]
-            if short and short not in model_names:
-                model_names.append(short)
-    if not model_names:
-        return orch_config
+    for m in _models_of(orch_config, models.Ollama):
+        _check_ollama_model(orch_config, m, time_limit)
+    return orch_config
+
+
+def _models_of(orch_config, kind):
+    try:
+        found = models.all_models(orch_config)
+    except models.ModelError:
+        return []           # already reported by models.check
+    return [m for m in found if isinstance(m.provider, kind)]
+
+
+def _check_ollama_model(orch_config, model, time_limit):
+    base, short = model.provider.url, model.name
+    if not base.startswith(("http://", "https://")) or base in orch_config.unreachable:
+        return
     try:
         tags = _ollama_request(base, "/api/tags", None, time_limit)
         present = {m.get("name") for m in tags.get("models", []) if isinstance(m, dict)}
     except (urllib.error.URLError, OSError, ValueError) as exc:
+        orch_config.unreachable.add(base)
         orch_config.message("hint", f"Ollama at {base} unreachable ({exc}); model check skipped")
-        return orch_config
-
-    context = orch_config.values.get("workers.context")
-    for short in model_names:
-        # "qwen4" without tag also finds "qwen4:latest"; otherwise exact comparison.
-        found = short in present or (":" not in short and f"{short}:latest" in present)
-        if not found:
-            orch_config.message("error", f"model {short!r} (workers.model or similar) is missing on the Ollama server {base}")
-            continue
-        try:
-            show = _ollama_request(base, "/api/show", {"name": short}, time_limit)
-        except (urllib.error.URLError, OSError, ValueError) as exc:
-            orch_config.message("hint", f"Ollama {base}: /api/show not queryable for {short!r} ({exc})")
-            continue
-        ctx = _num_ctx_of_variant(show)
-        if ctx is None:
-            orch_config.message("hint", f"Ollama {base}: num_ctx not given for {short!r}; context comparison skipped")
-        elif isinstance(context, int) and ctx != context:
-            orch_config.message("error", f"workers.context={context} not equal to num_ctx={ctx} of the model variant {short!r} ({base})")
-    return orch_config
+        return
+    # "qwen4" without tag also finds "qwen4:latest"; otherwise exact comparison.
+    if short not in present and not (":" not in short and f"{short}:latest" in present):
+        orch_config.message("error", f"model {short!r} (workers.model or similar) is missing on the Ollama server {base}")
+        return
+    try:
+        show = _ollama_request(base, "/api/show", {"name": short}, time_limit)
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        orch_config.message("hint", f"Ollama {base}: /api/show not queryable for {short!r} ({exc})")
+        return
+    ctx = _num_ctx_of_variant(show)
+    key = f"models.{model.key}.context" if model.key else "workers.context"
+    if ctx is None:
+        orch_config.message("hint", f"Ollama {base}: num_ctx not given for {short!r}; context comparison skipped")
+    elif ctx != model.context:
+        orch_config.message("error", f"{key}={model.context} not equal to num_ctx={ctx} of the model variant {short!r} ({base})")
 
 
 # ---------------------------------------------------------------------------
 # generate opencode.jsonc
 # ---------------------------------------------------------------------------
 
-TEMPLATE = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "config", "opencode", "opencode.jsonc")
-OUTPUT_LIMIT = 16384   # at most this many tokens per answer, with a small context a quarter of it
+CONFIG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "config", "opencode")
+TEMPLATE = os.path.join(CONFIG_DIR, "opencode.jsonc")
+RULES = os.path.join(CONFIG_DIR, "AGENTS.md")
+RULES_OUTPUT = "16,000 tokens"      # limit as written in AGENTS.md, valid for the default output limit
 
 
-def opencode_path():
-    return os.path.expanduser(os.path.join("~", ".config", "opencode", "opencode.jsonc"))
+def opencode_path(name="opencode.jsonc"):
+    """File in the OpenCode configuration folder; OpenCode itself follows XDG_CONFIG_HOME as well."""
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join("~", ".config")
+    return os.path.expanduser(os.path.join(base, "opencode", name))
 
 
 def render_opencode(orch_config):
-    """Text of the opencode.jsonc from template and configuration. ValueError on unsupported model."""
-    models = []
-    for name in ("workers.model",) + tuple(f"workers.roles.{r}.model" for r in ROLES):
-        provider, _, short = orch_config.values[name].partition("/")
-        if provider != "ollama" or not short:
-            raise ValueError(f"{name}: {orch_config.values[name]!r} is not supported, only ollama/<model>")
-        if short not in models:
-            models.append(short)
-    context = orch_config.values["workers.context"]
-    limit = {"limit": {"context": context, "output": min(OUTPUT_LIMIT, context // 4)}}
+    """Text of the opencode.jsonc from template and configuration. ValueError on a broken reference."""
+    providers = {}
+    for m in models.all_models(orch_config):
+        entry = providers.setdefault(m.provider.name, {"package": m.provider.package, "settings": m.provider.settings(), "models": {}})
+        entry["models"][m.name] = {"limit": {"context": m.context, "output": m.output}}
+    default = models.resolve(orch_config, orch_config.values["workers.model"])
     with open(TEMPLATE, encoding="utf-8") as fh:
         lines = fh.read().splitlines()
     for service, line in (("services.memory", '"memory":'), ("services.search", '"searxng":')):
@@ -448,13 +478,42 @@ def render_opencode(orch_config):
     if orch_config.values["services.search"] == "none":   # memory is then the last entry: no comma after it
         lines = [z.rstrip(",") if z.lstrip().startswith('"memory":') else z for z in lines]
     text = "\n".join(lines) + "\n"
-    for placeholder, value in (
-            ("__OLLAMA_URL__", orch_config.values["services.ollama"].rstrip("/")),
-            ("__MEMORY_URL__", orch_config.values["services.memory"]),
-            ("__SEARXNG_URL__", orch_config.values["services.search"]),
-            ("__MODEL__", orch_config.values["workers.model"])):
-        text = text.replace(placeholder, json.dumps(value, ensure_ascii=False)[1:-1])
-    return text.replace('"__MODELS__": {}', ", ".join(f"{json.dumps(m)}: {json.dumps(limit)}" for m in models))
+    compaction = {"auto": True, **default.compaction, "background": False}
+    for placeholder, value in (("__PROVIDERS__", providers), ("__COMPACTION__", compaction),
+                               ("__MEMORY__", memory_service.opencode_entry(orch_config)), ("__MODEL__", default.id)):
+        text = text.replace(f'"{placeholder}"', json.dumps(value, ensure_ascii=False))
+    return text.replace("__SEARXNG_URL__", json.dumps(orch_config.values["services.search"], ensure_ascii=False)[1:-1])
+
+
+def render_rules(orch_config):
+    """Worker rules: answer limit of the model, no memory section when the memory is off."""
+    with open(RULES, encoding="utf-8") as fh:
+        text = fh.read()
+    output = min(m.output for m in models.all_models(orch_config))
+    if output != models.OUTPUT:
+        text = text.replace(RULES_OUTPUT, f"{output // 1000 * 1000 or output:,} tokens")
+    if not memory_service.enabled(orch_config):
+        start = text.index("## Memory\n")
+        text = text[:start] + text[text.index("## ", start + 3):]
+        text = text.replace("  ## Suggestions for memory (lasting knowledge, atomic facts)\n", "")
+    return text
+
+
+def write_rules(orch_config):
+    """AGENTS.md for OpenCode: a link to the repository as long as nothing differs, otherwise a generated file."""
+    target, text = opencode_path("AGENTS.md"), render_rules(orch_config)
+    with open(RULES, encoding="utf-8") as fh:
+        same = fh.read() == text
+    if os.path.islink(target):
+        if same and os.path.realpath(target) == os.path.realpath(RULES):
+            return
+        os.unlink(target)
+    if same:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        _back_up(target)
+        os.symlink(RULES, target)
+    else:
+        write_opencode(text, target)
 
 
 def check_opencode(orch_config):
@@ -464,10 +523,25 @@ def check_opencode(orch_config):
             actual_text = fh.read()
         if actual_text != render_opencode(orch_config):
             orch_config.message("hint", f"{opencode_path()} differs from the configuration: orchestra config apply")
-    except OSError:
-        orch_config.message("hint", f"{opencode_path()} missing: orchestra config apply")
+        with open(opencode_path("AGENTS.md"), encoding="utf-8") as fh:
+            actual_text = fh.read()
+        if actual_text != render_rules(orch_config):
+            orch_config.message("hint", f"{opencode_path('AGENTS.md')} differs from the configuration: orchestra config apply")
+    except OSError as exc:
+        orch_config.message("hint", f"{exc.filename} missing: orchestra config apply")
     except ValueError as exc:
         orch_config.message("error", str(exc))
+
+
+def _back_up(path):
+    """Move an existing file to .bak-<n>. Returns the new path or None."""
+    if not os.path.exists(path):
+        return None
+    n = 1
+    while os.path.exists(f"{path}.bak-{n}"):
+        n += 1
+    os.replace(path, f"{path}.bak-{n}")
+    return f"{path}.bak-{n}"
 
 
 def write_opencode(text, target):
@@ -479,13 +553,7 @@ def write_opencode(text, target):
         if old == text:
             return None
     os.makedirs(os.path.dirname(target), exist_ok=True)
-    backup = None
-    if old is not None:
-        n = 1
-        while os.path.exists(f"{target}.bak-{n}"):
-            n += 1
-        backup = f"{target}.bak-{n}"
-        os.replace(target, backup)
+    backup = _back_up(target)
     with open(target + ".new", "w", encoding="utf-8") as fh:
         fh.write(text)
     os.replace(target + ".new", target)
@@ -495,6 +563,10 @@ def write_opencode(text, target):
 def _show_values(orch_config):
     for name in SCHEMA:
         print(f"{name} = {orch_config.values[name]!r}  [{orch_config.origin[name]}]")
+    for section, entries in orch_config.sections.items():
+        for name, value in entries.items():
+            for field, content in value.items() if isinstance(value, dict) else ((None, value),):
+                print(f"{section}.{name}{'.' + field if field else ''} = {content!r}  [{USER_CONFIG}]")
 
 
 def _show_messages(orch_config):
@@ -536,6 +608,13 @@ def main(argv=None, env=None):
         _show_messages(orch_config)
         return 1 if (command == "check" and orch_config.errors) else 0
 
+    if command == "migrate":
+        try:
+            print(models.migrate(env))
+        except (models.ModelError, OSError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        return 0
     if command == "apply":
         orch_config = load_config(env=env)   # without project file: opencode.jsonc applies to all projects
         _show_messages(orch_config)
@@ -544,6 +623,7 @@ def main(argv=None, env=None):
             return 1
         try:
             backup = write_opencode(render_opencode(orch_config), opencode_path())
+            write_rules(orch_config)
         except (OSError, ValueError) as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             return 1

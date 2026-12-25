@@ -161,7 +161,9 @@ def write_run_info(dir_task):
         characters = None
     info = {"id": uuid.uuid4().hex, "session": os.environ.get("CLAUDE_CODE_SESSION_ID") or None,
             "attempt": attempt, "brief_chars": characters,
-            "output": os.environ.get("ORCHESTRA_OUTPUT") or None}
+            "output": os.environ.get("ORCHESTRA_OUTPUT") or None,
+            "model": os.environ.get("ORCHESTRA_MODEL") or None,
+            "role": os.environ.get("ORCHESTRA_ROLE") or None}
     with open(os.path.join(dir_task, "run_info.json"), "w", encoding="utf-8") as fh:
         json.dump(info, fh)
 

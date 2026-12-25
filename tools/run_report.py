@@ -46,6 +46,8 @@ import tempfile
 import threading
 import time
 
+import memory_service
+import models
 import orch_config
 import run_log
 
@@ -108,6 +110,11 @@ class GitState:
                 os.unlink(idx)
             except OSError:
                 pass
+
+    def prefix(self):
+        """Path of the project folder in the repository, "" or with a slash at the end: git names paths from the top."""
+        r = self._git(["rev-parse", "--show-prefix"])
+        return r.stdout.decode(errors="replace").strip("\n") if r is not None and r.returncode == 0 else ""
 
     def files(self, tree):
         """Set of paths in a tree hash."""
@@ -205,14 +212,15 @@ def read_text(path):
         return ""
 
 
-def start_worker(orchestra_bin, role, task, brief_path, project, attempt=1, output=None):
+def start_worker(orchestra_bin, role, task, brief_path, project, attempt=1, output=None, model=None):
     """Start `orchestra worker` in the background. Without Herdr the worker's live output
     must not land on our stdout → everything to /dev/null (the worker itself writes to
     log.txt). With Herdr the pane branch of `orchestra worker` handles that."""
     return subprocess.Popen(
         [orchestra_bin, "worker", role, task, f"@{brief_path}"],
         cwd=project, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        start_new_session=True, env=dict(os.environ, ORCHESTRA_ATTEMPT=str(attempt), ORCHESTRA_OUTPUT=output or ""),
+        start_new_session=True, env=dict(os.environ, ORCHESTRA_ATTEMPT=str(attempt), ORCHESTRA_OUTPUT=output or "",
+                 ORCHESTRA_MODEL=model or "", ORCHESTRA_ROLE=role),
     )
 
 
@@ -391,6 +399,9 @@ def build_report(status_line, attempts, stats, check_line, check_tail_lines,
             f"Compactions: {_fmt_int(stats.get('compactions'))} | "
             f"max. context: {_fmt_int(stats.get('max_context'))}",
             check_line]
+    if stats.get("model"):
+        tokens = stats.get("billed_tokens")
+        head.insert(2, f"Model: {stats['model']}" + (f" | tokens without cache: {tokens}" if tokens else ""))
     if extra_note:
         head.append(extra_note)
     if check_tail_lines:
@@ -536,9 +547,9 @@ def wait_for_predecessor(predecessor, project):
     return None
 
 
-def fetch_project_slot(project):
-    """Holds a slot for one of at most ORCHESTRA_MAX_WORKERS (default 1)
-    concurrent runs of THIS project: run_worker.acquire_slot with a
+def fetch_project_slot(project, provider=None):
+    """Holds a slot for one of at most ORCHESTRA_MAX_WORKERS (default 1; for another
+    provider its max_parallel) concurrent runs of THIS project: run_worker.acquire_slot with a
     project-specific state subfolder (<state>/projects/<sha256(abspath)[:16]>/slots).
     The descriptor stays open until the process ends (flock drops with the process).
     Returns: fd or None — if the state folder cannot be created (e.g. read-only),
@@ -551,10 +562,24 @@ def fetch_project_slot(project):
         base_dir = os.path.join(state, "projects", key)
         stop_event = threading.Event()       # signals kill the process anyway (see _install_signals)
         with contextlib.redirect_stdout(sys.stderr):   # "waiting for a slot" is info, not a report
-            fd = run_worker.acquire_slot(max_workers, base_dir, stop_event)
+            fd = run_worker.acquire_slot(provider.max_parallel if provider else max_workers, base_dir, stop_event,
+                                         provider.slots if provider else "slots")
         return fd if fd is not None and fd >= 0 else None
     except Exception:
         return None
+
+
+def others_active(project, task, since):
+    """Other tasks of this project that may write and ran at the same time or ended after `since` (seconds)."""
+    base, found = os.path.join(project, ".orchestra"), []
+    for name in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+        run = read_run_json(run_json_path(project, name)) if name != task else None
+        if run and run_log.run_info(os.path.join(base, name)).get("role") in models.READ_ONLY:
+            continue
+        if run and ((run.get("status") == "running" and pid_alive(run.get("pid")))
+                    or (run.get("status") not in ("waiting", "running", "SKIPPED") and (run.get("worker_time") or 0) >= since)):
+            found.append(name)
+    return found
 
 
 def master_line(setting, begin_ms):
@@ -604,7 +629,7 @@ def main(argv):
     if len(argv) < 4:
         print("usage: run_report.py <role> <task> <brief-file> "
               "[--check \"<command>\"] [--output <file>] [--retries N] [--timeout S] "
-              "[--after <task>[,<task>]] --orchestra <path>",
+              "[--after <task>[,<task>]] [--model <model>] --orchestra <path>",
               file=sys.stderr)
         return 2
     role, task, brief_file = argv[1], argv[2], argv[3]
@@ -612,7 +637,7 @@ def main(argv):
     retries = 2
     timeout = None      # seconds; without --timeout from workers.timeout_minutes
     orchestra_bin = None
-    output = None
+    output = model_reference = None
     predecessor = []
     i = 4
     while i < len(argv):
@@ -633,6 +658,8 @@ def main(argv):
             i += 2
         elif arg == "--output" and i + 1 < len(argv):
             output = argv[i + 1]; i += 2
+        elif arg == "--model" and i + 1 < len(argv):
+            model_reference = argv[i + 1]; i += 2
         elif arg == "--orchestra" and i + 1 < len(argv):
             orchestra_bin = argv[i + 1]; i += 2
         elif arg == "--after":
@@ -661,6 +688,11 @@ def main(argv):
 
     project = os.getcwd()
     setting = orch_config.load_config(project)
+    try:
+        model = models.for_profile(setting, role, model_reference)
+    except models.ModelError as exc:
+        print(f"orchestra: {exc}", file=sys.stderr)
+        return 2
     if timeout is None:
         timeout = orch_config.validate(setting, "workers.timeout_minutes") * 60
     dir_ = os.path.join(project, ".orchestra", task)
@@ -713,6 +745,9 @@ def main(argv):
                 predecessor=predecessor, reason=reason))
             return 6
 
+    with open(os.path.join(dir_, "call.json"), "w", encoding="utf-8") as fh:     # for `orchestra split`
+        json.dump({"role": role, "check": check_cmd, "output": output, "model": model_reference}, fh, ensure_ascii=False)
+
     if output:   # the required file belongs to the acceptance: if missing, the worker fixes it
         file = shlex.quote(output)
         is_missing = shlex.quote(f"Result file missing or empty: {os.path.join(project, output)}")
@@ -723,7 +758,7 @@ def main(argv):
     # Before-snapshot and worker limit only when the run really starts (after
     # predecessor waiting and slot acquisition): a waiting run should not consume a time limit
     # and not take the old state in advance.
-    slot_fd = fetch_project_slot(project)   # stays open until process end (flock)
+    slot_fd = fetch_project_slot(project, model.provider)   # stays open until process end (flock)
     before_tree = git.snapshot()
     begin_ms = int(time.time() * 1000)
     write_run_json(project, task, dict(
@@ -738,6 +773,13 @@ def main(argv):
     crash_restarted = False
 
     last_id = run_log.run_info(dir_).get("id")
+    prefix = git.prefix() if git.enabled else ""
+    allowed = os.path.normpath(prefix + os.path.relpath(os.path.join(project, output), project)) if output else None
+    written = set()      # by the worker of a reading profile; what the acceptance command creates is not its fault
+
+    def note_written(since):
+        written.update(p for _, _, p in git.numstat(since, git.snapshot())
+                       if p != allowed and not p.startswith(prefix + ".orchestra/"))
 
     def log_result(result, acceptance="none"):
         """`result` for the just-finished attempt; nothing without a new run ID (worker never started)."""
@@ -755,7 +797,8 @@ def main(argv):
         with open(brief_path, "w", encoding="utf-8") as fh:
             fh.write(brief_current)
         old_pid = old_pid_of(dir_)
-        start_worker(orchestra_bin, role, task, brief_path, project, try_no, output)
+        attempt_tree = git.snapshot() if role in models.READ_ONLY else None
+        start_worker(orchestra_bin, role, task, brief_path, project, try_no, output, model_reference)
         attempts += 1
         if wait_for_new_pid(dir_, old_pid) is None:
             status = "FAILED"
@@ -768,6 +811,9 @@ def main(argv):
                 log_result(status)
                 break
             wait_pid_dead(old_pid_of(dir_))   # only check and let it fix things once the worker is fully finished
+            if attempt_tree:
+                note_written(attempt_tree)
+                attempt_tree = None
             check_rc = run_check(check_cmd, project, dir_)
             if check_rc == 0:
                 log_result(status, "ok")
@@ -801,14 +847,28 @@ def main(argv):
         wait_pid_dead(old_pid_of(dir_))
 
     # Take the after-state only after the last run.
+    if attempt_tree:
+        note_written(attempt_tree)
     after_tree = git.snapshot()
     warnings = compute_warnings(git, before_tree, after_tree)
-    changed = None
+    changed, violation = None, False
     if git.enabled and before_tree and after_tree:
         entries = [(a, d, p) for a, d, p in git.numstat(before_tree, after_tree)
-                   if not p.startswith(".orchestra/")]
+                   if not p.startswith(prefix + ".orchestra/")]
         entries.sort(key=lambda e: e[2])
         changed = entries[:MAX_CHANGED_ENTRIES]
+        written = [p for _, _, p in entries if p in written]      # still changed at the end
+        if role in models.READ_ONLY and written:
+            others = others_active(project, task, begin_ms / 1000)
+            line = f"profile {role} may only read, but files changed: {', '.join(written[:5])}"
+            if others:      # their changes cannot be told apart from ours
+                line += f" (possibly by {', '.join(others)})"
+            elif status == "DONE":
+                status, violation = "CHECK_FAILED", True
+                if last_id:     # the attempt is already recorded as DONE; the later entry counts
+                    run_log.append(None, dict(run_log.event(last_id, "result", task), status=status, acceptance="error"))
+                line += "; the changes are still there, look at them before you discard anything"
+            warnings = list(warnings or []) + [line]
 
     check_line = "Acceptance: none"
     check_tail_lines = []
@@ -819,10 +879,10 @@ def main(argv):
             check_line = f"Acceptance on the aborted state: {'OK' if rc == 0 else 'ERROR'} ({check_cmd})"
             if rc:
                 check_tail_lines = read_text(os.path.join(dir_, "check.txt")).splitlines()[-CHECK_TAIL_LINES:]
-        elif status == "CHECK_FAILED":
+        elif status == "CHECK_FAILED" and not violation:
             check_line = f"Acceptance: ERROR ({check_cmd})"
             check_tail_lines = read_text(os.path.join(dir_, "check.txt")).splitlines()[-CHECK_TAIL_LINES:]
-        elif status == "DONE":
+        elif status == "DONE" or violation:
             check_line = f"Acceptance: OK ({check_cmd})"
         else:
             check_line = f"Acceptance: not run ({check_cmd})"
@@ -864,7 +924,8 @@ def main(argv):
         if hint:
             print(hint)
     if setting.values["services.memory"] != "none":
-        print(MEMORY_NOTE)
+        outage = memory_service.reachable(setting)
+        print(f"Memory not reachable ({outage}): the worker ran without it, nothing can be written now." if outage else MEMORY_NOTE)
 
     if status == "DONE":
         close_pane(dir_)   # after DONE close the pane (ignore errors), otherwise leave it

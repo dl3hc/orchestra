@@ -1,5 +1,5 @@
 {
-  "_comment": "Memory hooks for Claude Code (all projects). install.sh merges them into ~/.claude/settings.json; __MEMORY_URL__ and __REPO__ are replaced. Marker: # orchestra-memory",
+  "_comment": "Memory hooks for Claude Code (all projects). merge_claude_hooks.py merges them into ~/.claude/settings.json and replaces __REPO__. Marker: # orchestra-memory",
   "hooks": {
     "PreToolUse": [
       {
@@ -7,8 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "input=$(cat); query=$(printf '%s' \"$input\" | node -e \"let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{const j=JSON.parse(d);const raw=(j.tool_input&&j.tool_input.pattern)||'';const q=raw.replace(/[^A-Za-z0-9_]+/g,' ').split(' ').filter(t=>t.length>1).slice(0,8).join(' ');process.stdout.write(q);}catch(e){}})\"); if [ -z \"$query\" ]; then printf '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"additionalContext\":\"No searchable pattern extracted - proceeding with file search.\"}}'; exit 0; fi; body=$(node -e \"process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'search_memories',arguments:{query:process.argv[1]}}}))\" \"$query\"); resp=$(curl -s --max-time 5 -X POST __MEMORY_URL__ -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d \"$body\" 2>/dev/null); ctx=$(printf '%s' \"$resp\" | node -e \"let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{const line=d.split(String.fromCharCode(10)).find(l=>l.indexOf('data: ')===0);const outer=JSON.parse(line.slice(6));if(outer.result&&outer.result.isError){process.stdout.write('Memory search failed - proceeding with file search.');return;}const kg=JSON.parse(outer.result.content[0].text);const entities=kg.entities||[];if(!entities.length){process.stdout.write('No memory hits for \\'' + process.argv[1] + '\\' - proceeding with file search.');return;}const lines=entities.slice(0,5).map(e=>{const obs=(e.observations&&e.observations[0])?' - '+e.observations[0].slice(0,150):'';return '- '+e.name+' ('+e.type+')'+obs;});process.stdout.write('Memory hits for \\'' + process.argv[1] + '\\':' + String.fromCharCode(10) + lines.join(String.fromCharCode(10)));}catch(e){process.stdout.write('Memory server response unparseable - proceeding with file search.');}});\" \"$query\"); node -e \"process.stdout.write(JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:process.argv[1]}}))\" \"$ctx\"; exit 0  # orchestra-memory",
-            "shell": "bash",
+            "command": "python3 '__REPO__/tools/memory_service.py' hook  # orchestra-memory",
             "timeout": 15,
             "statusMessage": "Searching memory graph for this pattern before raw-file search"
           }
