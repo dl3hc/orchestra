@@ -1,26 +1,25 @@
-# Auftrag: Gruppe für Kontakte ergänzen
+# Task: Add a group for contacts
 
-Das Paket `kontakte` verwaltet Kontakte (Name, Telefon) in einer JSON-Datei.
-Die vorhandenen Tests sind grün.
+The package `contacts` manages contacts (name, phone) in a JSON file.
+The existing tests are green.
 
-Jeder Kontakt soll künftig eine **Gruppe** (`gruppe`) haben. Ergänze das Paket
-an allen betroffenen Stellen:
+Every contact should from now on have a **group** (`group`). Extend the
+package at all affected places:
 
-1. **Datenmodell** (`kontakte/modell.py`): `kontakt_neu(name, telefon)` legt
-   den Kontakt mit `gruppe` = `"allgemein"` an. Zusätzlich soll `kontakt_neu`
-   `gruppe` als optionales Schlüsselwort annehmen.
-2. **Speicherung** (`kontakte/speicher.py`): `speichern` schreibt `gruppe`
-   mit. `laden` muss auch bestehende Dateien ohne `gruppe` einlesen können;
-   fehlende Gruppen werden mit `"allgemein"` aufgefüllt.
-3. **Auswertung** (`kontakte/auswertung.py`): Neue Funktion
-   `gruppen_zaehlen(kontakte)` liefert ein Dict mit der Anzahl Kontakte pro
-   Gruppe (leere Liste ergibt ein leeres Dict).
-4. **Befehlszeile** (`kontakte/cli.py`): `hinzufuegen` nimmt optional
-   `--gruppe <gruppe>` an (ohne Angabe: `"allgemein"`). Neuer Befehl
-   `gruppen <datei>` gibt pro Gruppe genau eine Zeile `{gruppe}: {anzahl}`
-   aus, sortiert alphabetisch nach Gruppe. Die bisherigen Befehle (`hinzufuegen`,
-   `liste`, `anzahl`) und Exit-Codes (0 Erfolg, 2 Fehlbenutzung) bleiben
-   unverändert.
+1. **Data model** (`contacts/model.py`): `new_contact(name, phone)` creates
+   the contact with `group` = `"general"`. In addition, `new_contact` should
+   accept `group` as an optional keyword argument.
+2. **Storage** (`contacts/storage.py`): `save` writes `group` as well. `load`
+   must also be able to read existing files without `group`; missing groups are
+   filled in with `"general"`.
+3. **Analysis** (`contacts/analysis.py`): New function
+   `count_by_group(contacts)` returns a dict with the number of contacts per
+   group (an empty list gives an empty dict).
+4. **Command line** (`contacts/cli.py`): `add` optionally accepts
+   `--group <group>` (without it: `"general"`). New command `groups <file>`
+   prints per group exactly one line `{group}: {count}`, sorted alphabetically
+   by group. The existing commands (`add`, `list`, `count`) and exit codes
+   (0 success, 2 misuse) remain unchanged.
 
-Ergänze die Tests für die neue Gruppe; `python3 -m unittest discover` muss
-grün bleiben. Ändere sonst nichts am Paket.
+Extend the tests for the new group; `python3 -m unittest discover` must stay
+green. Otherwise change nothing in the package.

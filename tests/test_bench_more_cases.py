@@ -171,7 +171,7 @@ def test_multi_file_feature_fields(cases):
 
 
 def test_multi_file_feature_check_command_requires_start_state(cases, tmp_path):
-    """Der sichtbare Prüfbefehl besteht auf dem Ausgangsstand (grüne Tests)."""
+    """The visible check command passes on the start state (green tests)."""
     worker = _worker_folder(_by_name(cases, "multi-file-feature"), tmp_path)
     assert _check_command_runs(_by_name(cases, "multi-file-feature"), worker)
 
@@ -187,77 +187,77 @@ def test_multi_file_feature_passes_with_solution(cases, tmp_path):
     worker = _worker_folder(a, tmp_path)
     apply_solution(a, worker, "test-task")
     ok, reason_text = final_check(a, worker)
-    assert ok is True, f"Endprüfung sollte mit Lösung bestehen: {reason_text}"
+    assert ok is True, f"Final check should pass with the solution: {reason_text}"
     assert _check_command_runs(a, worker)
 
 
 def test_multi_file_feature_wrong_solution_only_the_model(cases, tmp_path):
-    """Falsche Lösung: nur das Datenmodell bekommt die Gruppe; die anderen
-    Module (Speicherung, Auswertung, CLI) bleiben unverändert."""
+    """Wrong solution: only the data model gets the group; the other
+    modules (storage, analysis, CLI) stay unchanged."""
     a = _by_name(cases, "multi-file-feature")
     worker = _worker_folder(a, tmp_path)
-    (worker / "kontakte" / "modell.py").write_text(
-        "def kontakt_neu(name, telefon, gruppe='allgemein'):\n"
-        "    return {'name': name, 'telefon': telefon, 'gruppe': gruppe}\n",
+    (worker / "contacts" / "model.py").write_text(
+        "def new_contact(name, phone, group='general'):\n"
+        "    return {'name': name, 'phone': phone, 'group': group}\n",
         encoding="utf-8")
     ok, _ = final_check(a, worker)
     assert ok is False
 
 
 def test_multi_file_feature_wrong_solution_groups_unsorted(cases, tmp_path):
-    """Falsche Lösung: alles funktioniert, aber `gruppen` ist nicht alphabetisch
-    nach Gruppe sortiert."""
+    """Wrong solution: everything works, but `groups` is not sorted
+    alphabetically by group."""
     a = _by_name(cases, "multi-file-feature")
     worker = _worker_folder(a, tmp_path)
     apply_solution(a, worker, "test-task")
-    cli = worker / "kontakte" / "cli.py"
+    cli = worker / "contacts" / "cli.py"
     text = cli.read_text(encoding="utf-8")
-    assert "for gruppe in sorted(zaehlung):" in text
-    cli.write_text(text.replace("for gruppe in sorted(zaehlung):",
-                                 "for gruppe in sorted(zaehlung, reverse=True):"),
+    assert "for group in sorted(counts):" in text
+    cli.write_text(text.replace("for group in sorted(counts):",
+                                 "for group in sorted(counts, reverse=True):"),
                    encoding="utf-8")
     ok, _ = final_check(a, worker)
     assert ok is False
 
 
 def test_multi_file_feature_wrong_solution_wrong_count(cases, tmp_path):
-    """Falsche Lösung: `gruppen_zaehlen` zählt falsch (alles als 'allgemein')."""
+    """Wrong solution: `count_by_group` counts wrong (everything as 'general')."""
     a = _by_name(cases, "multi-file-feature")
     worker = _worker_folder(a, tmp_path)
     apply_solution(a, worker, "test-task")
-    (worker / "kontakte" / "auswertung.py").write_text(
-        "def anzahl(kontakte):\n"
-        "    return len(kontakte)\n"
-        "def finde(kontakte, name):\n"
-        "    for kontakt in kontakte:\n"
-        "        if kontakt['name'] == name:\n"
-        "            return kontakt\n"
+    (worker / "contacts" / "analysis.py").write_text(
+        "def count(contacts):\n"
+        "    return len(contacts)\n"
+        "def find(contacts, name):\n"
+        "    for contact in contacts:\n"
+        "        if contact['name'] == name:\n"
+        "            return contact\n"
         "    return None\n"
-        "def gruppen_zaehlen(kontakte):\n"
-        "    return {'allgemein': len(kontakte)}\n",
+        "def count_by_group(contacts):\n"
+        "    return {'general': len(contacts)}\n",
         encoding="utf-8")
     ok, _ = final_check(a, worker)
     assert ok is False
 
 
 def test_multi_file_feature_wrong_solution_old_file_broken(cases, tmp_path):
-    """Falsche Lösung: `laden` füllt fehlende Gruppen nicht auf — alte Dateien
-    ohne `gruppe` sind damit kaputt."""
+    """Wrong solution: `load` does not fill in missing groups — old files
+    without `group` are thereby broken."""
     a = _by_name(cases, "multi-file-feature")
     worker = _worker_folder(a, tmp_path)
     apply_solution(a, worker, "test-task")
-    (worker / "kontakte" / "speicher.py").write_text(
+    (worker / "contacts" / "storage.py").write_text(
         "import json\n"
-        "def speichern(pfad, kontakte):\n"
-        "    with open(pfad, 'w', encoding='utf-8') as datei:\n"
-        "        json.dump({'kontakte': kontakte}, datei)\n"
-        "def laden(pfad):\n"
+        "def save(path, contacts):\n"
+        "    with open(path, 'w', encoding='utf-8') as file:\n"
+        "        json.dump({'contacts': contacts}, file)\n"
+        "def load(path):\n"
         "    try:\n"
-        "        with open(pfad, encoding='utf-8') as datei:\n"
-        "            daten = json.load(datei)\n"
+        "        with open(path, encoding='utf-8') as file:\n"
+        "            data = json.load(file)\n"
         "    except FileNotFoundError:\n"
         "        return []\n"
-        "    return daten['kontakte']\n",
+        "    return data['contacts']\n",
         encoding="utf-8")
     ok, _ = final_check(a, worker)
     assert ok is False
