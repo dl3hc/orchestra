@@ -137,7 +137,7 @@ def test_check_command_uses_no_model(project):
 # --- values from results -------------------------------------------------------------
 
 @pytest.mark.parametrize("value", ["a; touch hacked", "$(touch hacked)", "`touch hacked`", "a' ; touch hacked; '", 'a"b', "a b",
-                                   "a\ntouch hacked", "-rf", "../up", "a/../../b", "/etc/passwd", "a|b", "a&b", "~root", "", "ä", ["x"], {"a": 1}])
+                                   "a\ntouch hacked", "a\n", "-rf", "../up", "a/../../b", "/etc/passwd", "a|b", "a&b", "~root", "", "ä", ["x"], {"a": 1}])
 def test_unsafe_values_never_reach_a_command(value):
     with pytest.raises(team.TeamError):
         team.fill("cat '{item.x}'", {"x": value}, None, shell=True)

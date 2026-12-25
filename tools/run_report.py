@@ -111,6 +111,11 @@ class GitState:
             except OSError:
                 pass
 
+    def prefix(self):
+        """Path of the project folder in the repository, "" or with a slash at the end: git names paths from the top."""
+        r = self._git(["rev-parse", "--show-prefix"])
+        return r.stdout.decode(errors="replace").strip("\n") if r is not None and r.returncode == 0 else ""
+
     def files(self, tree):
         """Set of paths in a tree hash."""
         if not tree:
@@ -768,6 +773,13 @@ def main(argv):
     crash_restarted = False
 
     last_id = run_log.run_info(dir_).get("id")
+    prefix = git.prefix() if git.enabled else ""
+    allowed = os.path.normpath(prefix + os.path.relpath(os.path.join(project, output), project)) if output else None
+    written = set()      # by the worker of a reading profile; what the acceptance command creates is not its fault
+
+    def note_written(since):
+        written.update(p for _, _, p in git.numstat(since, git.snapshot())
+                       if p != allowed and not p.startswith(prefix + ".orchestra/"))
 
     def log_result(result, acceptance="none"):
         """`result` for the just-finished attempt; nothing without a new run ID (worker never started)."""
@@ -785,6 +797,7 @@ def main(argv):
         with open(brief_path, "w", encoding="utf-8") as fh:
             fh.write(brief_current)
         old_pid = old_pid_of(dir_)
+        attempt_tree = git.snapshot() if role in models.READ_ONLY else None
         start_worker(orchestra_bin, role, task, brief_path, project, try_no, output, model_reference)
         attempts += 1
         if wait_for_new_pid(dir_, old_pid) is None:
@@ -798,6 +811,9 @@ def main(argv):
                 log_result(status)
                 break
             wait_pid_dead(old_pid_of(dir_))   # only check and let it fix things once the worker is fully finished
+            if attempt_tree:
+                note_written(attempt_tree)
+                attempt_tree = None
             check_rc = run_check(check_cmd, project, dir_)
             if check_rc == 0:
                 log_result(status, "ok")
@@ -831,15 +847,17 @@ def main(argv):
         wait_pid_dead(old_pid_of(dir_))
 
     # Take the after-state only after the last run.
+    if attempt_tree:
+        note_written(attempt_tree)
     after_tree = git.snapshot()
     warnings = compute_warnings(git, before_tree, after_tree)
     changed, violation = None, False
     if git.enabled and before_tree and after_tree:
         entries = [(a, d, p) for a, d, p in git.numstat(before_tree, after_tree)
-                   if not p.startswith(".orchestra/")]
+                   if not p.startswith(prefix + ".orchestra/")]
         entries.sort(key=lambda e: e[2])
         changed = entries[:MAX_CHANGED_ENTRIES]
-        written = [p for _, _, p in entries if p != output]
+        written = [p for _, _, p in entries if p in written]      # still changed at the end
         if role in models.READ_ONLY and written:
             others = others_active(project, task, begin_ms / 1000)
             line = f"profile {role} may only read, but files changed: {', '.join(written[:5])}"

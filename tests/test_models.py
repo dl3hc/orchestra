@@ -109,6 +109,16 @@ def test_broken_chain_is_reported(load, text, part):
     assert any(part in e for e in errors), errors
 
 
+@pytest.mark.parametrize("content", ["# my key\nsk-secret-value\n", "sk-secret value\n", "sk-secret-välue\n", "\n"])
+def test_malformed_key_file_is_reported_without_the_key(load, key, content):
+    key.write_text(content)
+    c = load(CLOUD.format(key=key) + f'[services]\nmemory = "http://127.0.0.1:9/mcp/"\nmemory_key_file = "{key}"\n')
+    with pytest.raises(models.ModelError) as error:
+        models.resolve(c, "big").provider.models()
+    for text in [str(error.value), memory_service.reachable(c), *texts(c)]:
+        assert "must contain only the key" in text and "secret" not in text
+
+
 def test_key_file_readable_by_others_is_an_error(load, key):
     key.chmod(0o644)
     assert any("chmod 600" in e for e in texts(load(CLOUD.format(key=key))))
@@ -224,7 +234,7 @@ def project(tmp_path, key):
                ORCHESTRA_ENV=str(home / "none"), ORCHESTRA_STATE_DIR=str(tmp_path / "state"))
 
     def run(*args, **more):
-        r = subprocess.run([BIN, "run", *args], cwd=folder, env=dict(env, **more), capture_output=True, text=True, timeout=60)
+        r = subprocess.run([BIN, "run", *args], cwd=run.folder, env=dict(env, **more), capture_output=True, text=True, timeout=60)
         return r, (home / "args").read_text() if (home / "args").exists() else ""
     run.home, run.state, run.folder = home, tmp_path / "state", folder
     return run
@@ -263,6 +273,30 @@ def test_read_profile_that_writes_is_reported(project):
     assert r.returncode == 0 and "possibly by t2" in r.stdout
     r, _ = project("write", "t1", "brief", FAKE_FILE="other.txt")
     assert "may only read" not in r.stdout
+
+
+@pytest.mark.parametrize("spelling", ["report.md", "./report.md", "{folder}/report.md"])
+def test_read_profile_may_write_its_result_file(project, spelling):
+    out = spelling.format(folder=project.folder)
+    r, _ = project("read", "t1", "brief", "--output", out, FAKE_FILE=out)
+    assert r.returncode == 0 and "may only read" not in r.stdout
+
+
+def test_files_of_the_acceptance_are_not_blamed_on_the_reader(project):
+    r, _ = project("read", "t1", "brief", "--check", "echo x > by-check.txt")
+    assert r.returncode == 0 and "may only read" not in r.stdout
+    r, _ = project("read", "t1", "brief", "--check", "echo x > by-check2.txt", FAKE_FILE="changed.txt")
+    assert r.returncode == 3 and "files changed: changed.txt;" in r.stdout
+
+
+def test_read_profile_in_a_subfolder_of_the_repository(project):
+    sub = project.folder / "sub"
+    sub.mkdir()
+    project.folder = sub
+    r, _ = project("read", "t1", "brief", "--output", "report.md", FAKE_FILE="report.md")
+    assert r.returncode == 0 and "may only read" not in r.stdout
+    r, _ = project("read", "t1", "brief", FAKE_FILE="changed.txt")
+    assert r.returncode == 3 and "files changed: sub/changed.txt;" in r.stdout
 
 
 def test_every_profile_has_an_agent_file():

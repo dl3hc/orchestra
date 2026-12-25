@@ -32,8 +32,8 @@ def headers(config):
     path = _key_file(config)
     if not path:
         return {}
-    with open(path, encoding="utf-8") as fh:
-        return {"Authorization": f"Bearer {fh.read().strip()}"}
+    import models
+    return {"Authorization": f"Bearer {models.read_key(path)}"}
 
 
 def opencode_entry(config):

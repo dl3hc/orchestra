@@ -143,7 +143,7 @@ def _worker_problems(w, known, config, folder, team):
             found.append(f"after: worker {other!r} does not exist")
         elif other == w["name"]:
             found.append("after: a worker cannot wait for itself")
-    if "result" in w and (not RESULT_NAME.match(w["result"]) or w["result"] in RESERVED):
+    if "result" in w and (not RESULT_NAME.fullmatch(w["result"]) or w["result"] in RESERVED):
         found.append("result: a file name without folder that Orchestra does not use itself")
     if "fields" in w:
         if "result" not in w:
@@ -228,7 +228,7 @@ def result_problems(path, fields):
 def safe_for_shell(value):
     """Text of a result value for a shell command. TeamError if it could be more than a plain argument."""
     text = str(value).lower() if isinstance(value, bool) else str(value)
-    if isinstance(value, (list, dict)) or not SAFE_VALUE.match(text) or text.startswith(("-", "/")) or ".." in text.split("/"):
+    if isinstance(value, (list, dict)) or not SAFE_VALUE.fullmatch(text) or text.startswith(("-", "/")) or ".." in text.split("/"):
         raise TeamError(f"value {text[:80]!r} is not allowed in a check command (only relative names, letters, digits and _./:@%+=,[]-)")
     return shlex.quote(text)
 

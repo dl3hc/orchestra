@@ -54,6 +54,15 @@ class ModelError(ValueError):
     """A reference that cannot be resolved; the message names the key and the reason."""
 
 
+def read_key(path):
+    """Key from its file. ValueError without the content: http.client would print a malformed header with the key."""
+    with open(os.path.expanduser(path), encoding="utf-8", errors="replace") as fh:
+        key = fh.read().strip()
+    if not re.fullmatch(r"[\x21-\x7e]+", key):
+        raise ModelError(f"{path} must contain only the key: one line, no spaces, no comments")
+    return key
+
+
 @dataclasses.dataclass(frozen=True)
 class Provider:
     """One server with models. Subclasses hold everything specific to a type."""
@@ -82,10 +91,7 @@ class Provider:
         return result
 
     def key(self):
-        if not self.key_file:
-            return None
-        with open(os.path.expanduser(self.key_file), encoding="utf-8") as fh:
-            return fh.read().strip()
+        return read_key(self.key_file) if self.key_file else None
 
     def headers(self):
         return {"Authorization": f"Bearer {self.key()}"} if self.key_file else {}
@@ -319,6 +325,12 @@ def _check_key_file(config, key, path):
         return
     if mode & 0o077:
         config.message("error", f"{key}: {path} has mode {mode:04o}, others can read it: chmod 600 {path}", key)
+    try:
+        read_key(path)
+    except ModelError as exc:
+        config.message("error", f"{key}: {exc}", key)
+    except OSError as exc:
+        config.message("error", f"{key}: {path} is not readable ({exc.strerror})", key)
 
 
 # ---------------------------------------------------------------------------
