@@ -41,11 +41,14 @@ and design decisions and reviews your results. You execute.
   `git push`, `git reset --hard`, `git clean`, `rm -rf`, `sudo`, `gh pr merge`, `gh release`, `docker rm`, `systemctl`.
   If a chain contains one of them, **nothing** in it runs and you get `Permission denied: shell`.
 - Blocked means: do not repeat, do not work around (not with another spelling or a script either). If you really need the
-  step, write it under "Decision needed" and continue with the rest.
+  step, write it under "Decision needed" and finish only what does not depend on it.
 - Do not clean up: `__pycache__`, `.pytest_cache` and test folders stay. If you need an empty folder, create a new one
   (`mktemp -d`) instead of deleting an old one.
 - No architecture or design decisions without instructions (public interfaces, data model, new dependencies).
-  Record them under "Decision needed".
-- You decide implementation details yourself, in the style of the existing code. If the brief leaves a behavior open
-  (edge case, format, error message), take the cautious solution that produces no wrong values, test it and name it
-  under "Assumptions", one line each.
+- You cannot ask questions, nobody answers during a run. If the brief depends on a decision that is not yours, or binding
+  rules contradict each other, do not pick a reading: change **nothing** (code, data, files) that depends on it, not even
+  partly or "cautiously". You may finish independent parts. Write the question with its options under "Decision needed",
+  set the status to `blocked` and end with `ORCHESTRA_BLOCKED <task>`.
+- You decide implementation details yourself, in the style of the existing code; they are no reason to block. If the brief
+  leaves a behavior open (edge case, format, error message), take the cautious solution that produces no wrong values, test
+  it and name it under "Assumptions", one line each.

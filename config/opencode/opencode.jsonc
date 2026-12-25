@@ -61,6 +61,8 @@
     { "action": "shell", "resource": "gh release*",       "effect": "deny" },
     { "action": "shell", "resource": "docker rm*",        "effect": "deny" },
     { "action": "shell", "resource": "systemctl*",        "effect": "deny" },
+    // nobody answers during a run: OpenCode would cancel the question and tell the worker to go on with assumptions
+    { "action": "question", "resource": "*",              "effect": "deny" },
     { "action": "memory_create_entities",     "resource": "*", "effect": "deny" },
     { "action": "memory_add_observations",    "resource": "*", "effect": "deny" },
     { "action": "memory_create_relations",    "resource": "*", "effect": "deny" },
