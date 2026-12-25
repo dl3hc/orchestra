@@ -1,27 +1,16 @@
 // TEMPLATE of the OpenCode configuration for the local workers.
-// install.sh turns it into the copy ~/.config/opencode/opencode.jsonc and writes the addresses
-// (__OLLAMA_URL__, __MEMORY_URL__, __SEARXNG_URL__) into it. No environment variables: Herdr panes and
-// an OpenCode started directly do not inherit them. After changes here: run install.sh again.
-// The roles (coder, worker, researcher) each have their own file in agents/<role>.md,
-// which also says which model the role uses.
+// `orchestra config apply` (also run by install.sh) turns it into ~/.config/opencode/opencode.jsonc and fills in models,
+// addresses and compaction values. No environment variables: Herdr panes and
+// an OpenCode started directly do not inherit them. After changes here: orchestra config apply.
+// The roles each have their own file in agents/<role>.md; `orchestra run` passes the model.
 {
   "$schema": "https://opencode.ai/config.json",
 
-  // ── Local models (Ollama) ─────────────────────────────────────────────
-  // All local roles use the same model, so Ollama does not have to swap models in VRAM.
-  // qwen4_64k = qwen4:latest with num_ctx 65536 (measured: ~108 tok/s, completely in VRAM (22.4 GB)).
-  // "limit.context" tells OpenCode when to compact and must match the num_ctx of the variant.
-  "providers": {
-    "ollama": {
-      // Name the package explicitly: otherwise it comes from the provider catalog that is loaded later, and a cold start
-      // of "opencode run" often aborts first with "Unsupported package for ollama/…" (OpenCode 2.6.4).
-      "package": "@opencode/ai/providers/openai-compatible",
-      "settings": { "baseURL": "__OLLAMA_URL__/v1" },
-      "models": {
-        "__MODELS__": {}
-      }
-    }
-  },
+  // ── Models ────────────────────────────────────────────────────────────────
+  // From [providers.*] and [models.*] in config.toml, see tools/models.py. "limit.context" tells OpenCode when to
+  // compact and must match the num_ctx of an Ollama variant. The package is named explicitly: otherwise it comes from the
+  // provider catalog that is loaded later, and a cold start often aborts with "Unsupported package for …" (OpenCode 2.6.4).
+  "providers": "__PROVIDERS__",
 
   // Default role if nothing else is given
   "default_agent": "worker",
@@ -35,7 +24,7 @@
   // searxng: web search via our own SearXNG instance (install.sh sets the address; without web search it removes the line)
   "mcp": {
     "servers": {
-      "memory":  { "type": "remote", "url": "__MEMORY_URL__", "oauth": false },
+      "memory":  "__MEMORY__",
       "searxng": { "type": "local", "command": ["env", "SEARXNG_URL=__SEARXNG_URL__", "npx", "-y", "mcp-searxng"] }
     }
   },
@@ -46,7 +35,7 @@
   // .orchestra/<task>/handoff.md (see AGENTS.md).
   // "background": false — no summaries in advance, because Ollama handles only one request at a
   // time and the worker would otherwise stall for up to 59 s.
-  "compaction": { "auto": true, "buffer": "15%", "keep": { "tokens": 12000 }, "background": false },
+  "compaction": "__COMPACTION__",
 
   // ── What workers must NEVER do (applies to all roles) ──────────────────────────
   // The last matching rule wins. Critical things are decided by the master or the human.

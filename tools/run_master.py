@@ -14,11 +14,13 @@ from pathlib import Path
 
 import orch_config
 import master_mode
+import memory_service
+import models
 
 REPO = Path(os.path.realpath(__file__)).parent.parent
 TOOLS = "Bash,Read,Edit,Write"
 # Whole graph as text and locks (fork, only needed for multiple writers): costs context the master does not need
-NO_TOOLS = ",".join(f"mcp__neo4j-memory__{t}" for t in ("read_graph", "acquire_lock", "release_lock", "lock_status"))
+NO_TOOLS = ",".join(f"mcp__{memory_service.CLAUDE_NAME}__{t}" for t in ("read_graph", "acquire_lock", "release_lock", "lock_status"))
 
 
 def build(extra, home=None, cwd=None):
@@ -29,6 +31,11 @@ def build(extra, home=None, cwd=None):
         prompt = prompt.replace(key, value)
     k = orch_config.load_config(str(cwd or os.getcwd()))
     prompt = prompt.replace("{{MODUS}}", master_mode.mode_rules(k))
+    try:
+        context = models.for_profile(k, "write").context
+    except models.ModelError:
+        context = k.values["workers.context"]      # reported by `orchestra config check`
+    prompt = prompt.replace("{{CONTEXT}}", f"{context // 1024}k")
     memory = k.values["services.memory"]
     if memory == "none":
         a, b = prompt.index("# Memory ("), prompt.index("# Boundaries")
@@ -38,7 +45,7 @@ def build(extra, home=None, cwd=None):
     herdr = home / ".claude/hooks/herdr-agent-state.sh"   # status display in Herdr, otherwise comes from user settings
     if herdr.is_file():
         hooks.setdefault("SessionStart", []).append({"hooks": [{"type": "command", "command": f"bash '{herdr}' session", "timeout": 10}]})
-    mcp = {"mcpServers": {"neo4j-memory": {"type": "http", "url": memory}} if memory != "none" else {}}
+    mcp = {"mcpServers": {memory_service.CLAUDE_NAME: memory_service.claude_entry(k)} if memory != "none" else {}}
     # ~/.claude/rules would still be loaded by Claude Code because projects live under $HOME; master.md contains the short version
     settings = {"hooks": hooks, "claudeMdExcludes": [f"{home}/.claude/rules/**", f"{home}/.claude/CLAUDE.md"]}
     model = orch_config.validate(k, "master.model")

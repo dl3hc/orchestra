@@ -1,12 +1,12 @@
 ---
 name: orchestra
-description: Master orchestration. Claude plans, decides and reviews, local OpenCode workers (qwen4) execute. Use when a request should be split into subtasks and delegated to local workers (coder, worker, researcher), or when the user says "/orchestra" or "delegate" (German "delegiere").
+description: Master orchestration. Claude plans, decides and reviews, local OpenCode workers execute. Use when a request should be split into subtasks and delegated to local workers (coder, worker, researcher), or when the user says "/orchestra" or "delegate" (German "delegiere").
 ---
 
 # Orchestra: Claude as the master
 
 You (Claude, frontier model) are the **master**. You plan, make all architecture and design decisions and approve every
-result. Local workers (OpenCode with qwen4_64k via Ollama) do the execution: code, research, simpler tasks.
+result. Local workers (OpenCode, usually with a model from Ollama; `orchestra model list` shows it) do the execution: code, research, simpler tasks.
 
 ## Division of work (binding)
 | Who | What |
@@ -58,7 +58,7 @@ Whatever a worker delivers as a judgment or decision is only a **suggestion** un
 8. **Finish:** a short report to the human: what is done and checked, what stays open.
 
 ## Context
-- Every worker keeps `.orchestra/<task>/handoff.md` up to date. OpenCode compacts automatically when the context (64k) is
+- Every worker keeps `.orchestra/<task>/handoff.md` up to date. OpenCode compacts automatically when the context is
   full. After an abort or restart you start the same task again, it continues from the handoff.
 - Keep your own context lean: read handoffs and diffs, not the complete worker logs.
 

@@ -21,7 +21,7 @@ description = "Start the master (Claude Code with the master prompt)"
 key = "prefix+alt+o"
 type = "pane"
 command = "orchestra opencode"
-description = "Open OpenCode (local, qwen4) interactively"
+description = "Open OpenCode (worker model) interactively"
 
 [[keys.command]]
 key = "prefix+alt+s"

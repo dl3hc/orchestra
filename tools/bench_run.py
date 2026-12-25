@@ -31,6 +31,7 @@ from pathlib import Path
 
 import task_control
 import bench_cases
+import models
 import orch_config
 import run_log
 import run_report
@@ -88,7 +89,7 @@ def read_opencode_config(path: str | None) -> str | None:
     return text
 
 
-def measurement_env(orchestra: str, role: str | None, opencode_config: str | None) -> dict:
+def measurement_env(orchestra: str, role: str | None, opencode_config: str | None, model: str | None = None) -> dict:
     setting = orch_config.load_config(None)
     name_list = [n for n in orch_config.SCHEMA if n == "workers.model" or re.fullmatch(r"workers\.roles\.\w+\.model", n)]
     return {"orchestra": orchestra_state(orchestra),
@@ -96,7 +97,8 @@ def measurement_env(orchestra: str, role: str | None, opencode_config: str | Non
             "context": orch_config.validate(setting, "workers.context"),
             "max_compactions": orch_config.validate(setting, "workers.max_compactions"),
             "forced_role": role,
-            "opencode_config": json.loads(opencode_config) if opencode_config else None}
+            "opencode_config": json.loads(opencode_config) if opencode_config else None,
+            **({"model": models.resolve(setting, model).id} if model else {})}
 
 
 def case_state(case: dict) -> str:
@@ -215,7 +217,7 @@ def rate(case: dict, status: str, attempts: list[dict], statuses: dict,
 
 
 def repetition(case: dict, number: int, round_: Path, orchestra: str,
-                 role: str | None, time_limit: int | None, opencode_config: str | None) -> dict:
+                 role: str | None, time_limit: int | None, opencode_config: str | None, model: str | None = None) -> dict:
     task = f"{case['name']}-{number}"
     folder, state = round_ / "work" / task, round_ / "state"
     env = dict(os.environ, ORCHESTRA_STATE_DIR=str(state), HERDR_ENV="0", PWD=str(folder))
@@ -227,6 +229,8 @@ def repetition(case: dict, number: int, round_: Path, orchestra: str,
     role = role or case["role"]
     cmd = [orchestra, "run", role, task, f"@{case['folder'] / 'brief.md'}",
            "--timeout", str(time_limit or case["time_limit_s"])]
+    if model:
+        cmd += ["--model", model]
     if case["check_command"]:
         cmd += ["--check", case["check_command"]]
     if case["output"]:
@@ -317,7 +321,7 @@ def execute_round(args) -> int:
     check_target_folder(dir_)
     orchestra = shutil.which(os.environ.get("ORCHESTRA_BIN", "orchestra")) or ""
     opencode_config = read_opencode_config(args.opencode_config)
-    environment = measurement_env(orchestra, args.role, opencode_config)
+    environment = measurement_env(orchestra, args.role, opencode_config, args.model)
     round_, real_state = dir_ / args.round, run_log.state_dir()
     (round_ / "state").mkdir(parents=True, exist_ok=True)
     path = round_ / "round.json"
@@ -347,7 +351,7 @@ def execute_round(args) -> int:
                     continue
                 try:
                     with real_slots(real_state):
-                        w = repetition(a, number, round_, orchestra, args.role, args.timeout, opencode_config)
+                        w = repetition(a, number, round_, orchestra, args.role, args.timeout, opencode_config, args.model)
                 except RunError as exc:
                     print(f"ERROR: {exc}", file=sys.stderr, flush=True)
                     errors += 1

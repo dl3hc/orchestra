@@ -114,7 +114,6 @@ say "Link the configuration"
 env -u ORCHESTRA_OLLAMA_URL -u ORCHESTRA_MEMORY_URL -u SEARXNG_URL python3 "$REPO/tools/orch_config.py" apply \
   || warn "OpenCode configuration not created: orchestra config check"
 link "$REPO/config/opencode/agents"         "$HOME/.config/opencode/agents"
-link "$REPO/config/opencode/AGENTS.md"      "$HOME/.config/opencode/AGENTS.md"
 link "$REPO/config/herdr/config.toml"       "$HOME/.config/herdr/config.toml"
 link "$REPO/config/claude/skills/orchestra" "$HOME/.claude/skills/orchestra"
 link "$REPO/config/claude/skills/self-improvement" "$HOME/.claude/skills/self-improvement"
@@ -124,14 +123,16 @@ say "Integrations"
 herdr integration install claude   || warn "herdr integration install claude failed"
 herdr integration install opencode || warn "herdr integration install opencode failed"
 mkdir -p "$HOME/.claude/skills/herdr" && herdr --skill > "$HOME/.claude/skills/herdr/SKILL.md" || true
-if ! claude mcp list 2>/dev/null | grep -qF "$MEMORY"; then
+if [ "$MEMORY" = none ]; then echo "  without memory"
+elif ! claude mcp list 2>/dev/null | grep -qF "$MEMORY"; then
   claude mcp add --scope user --transport http neo4j-memory "$MEMORY" || warn "Memory MCP not registered for Claude"
 fi
 
 say "Memory rules and hooks for Claude (apply to all projects)"
 # Copy instead of symlink: Claude Code loads symlinks to targets outside the project only after approval
-mkdir -p "$HOME/.claude/rules/memory" && cp "$REPO"/config/claude/rules/memory/*.md "$HOME/.claude/rules/memory/" \
-  && echo "  $HOME/.claude/rules/memory/"
+if [ "$MEMORY" = none ]; then echo "  off (--memory none)"
+else mkdir -p "$HOME/.claude/rules/memory" && cp "$REPO"/config/claude/rules/memory/*.md "$HOME/.claude/rules/memory/" \
+  && echo "  $HOME/.claude/rules/memory/"; fi
 python3 "$REPO/tools/merge_claude_hooks.py" "$REPO/config/claude/memory-hooks.json" \
   "$HOME/.claude/settings.json" "$MEMORY" || warn "Memory hooks not registered"
 

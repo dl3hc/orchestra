@@ -33,19 +33,19 @@ import json
 import os
 import re
 import signal
-import sqlite3
 import subprocess
 import sys
 import threading
 import time
 import uuid
 
+import harness
+import models
 import orch_config
 import run_log
 from run_report import GitState
 
 STATE_DIR_DEFAULT = os.path.join("~", ".local", "state", "orchestra")
-OPENCODE_DB_DEFAULT = os.path.join("~", ".local", "share", "opencode", "opencode.db")
 
 
 def _env_int(name, default):
@@ -69,10 +69,11 @@ def main(argv):
     os.makedirs(dir_, exist_ok=True)
 
     setting = orch_config.load_config(project)
-    max_workers = orch_config.validate(setting, "workers.max_parallel")
     poll_interval = max(1, _env_int("ORCHESTRA_POLL", 5))
     max_compactions = orch_config.validate(setting, "workers.max_compactions")
-    db_path = os.environ.get("ORCHESTRA_OPENCODE_DB") or os.path.expanduser(OPENCODE_DB_DEFAULT)
+    max_tokens = orch_config.validate(setting, "workers.max_tokens_per_run")
+    program = harness.current(setting)
+    db_path = program.database_path()
     state_dir = os.environ.get("ORCHESTRA_STATE_DIR") or os.path.expanduser(STATE_DIR_DEFAULT)
 
     start_ms = int(time.time() * 1000)
@@ -90,17 +91,24 @@ def main(argv):
     info = run_log.run_info(dir_)
     run_id = info.get("id") or uuid.uuid4().hex
     output = info.get("output")     # result file from `orchestra run --output`
+    try:
+        model = models.for_profile(setting, role, info.get("model"))
+        default_model = models.resolve(setting, setting.values["workers.model"])
+    except models.ModelError as exc:
+        print(f"Error: orchestra: {exc}", flush=True)
+        sys.exit(1)
     run_log.clean_up(state_dir)
     run_log.append(state_dir, dict(
         run_log.event(run_id, "start", task), role=role, project=project, pid=os.getpid(),
-        session=info.get("session"), attempt=info.get("attempt"), brief_chars=info.get("brief_chars")))
+        session=info.get("session"), attempt=info.get("attempt"), brief_chars=info.get("brief_chars"), model=model.id))
 
     def final_step(status, reason, *values):
         """Write stats.json and the `end` event; values as in write_stats from duration_s on."""
-        stats = write_stats(dir_, *values)
+        stats = write_stats(dir_, *values, model=model.id, billed_tokens=usage.billed_tokens)
         run_log.append(state_dir, dict(
             run_log.event(run_id, "end", task), status=status, reason=reason, **stats))
 
+    usage = harness.Usage(0, None, None, None)
     proc = None
     stop_signal = None          # signal that reached us (→ terminate opencode, exit 128+n)
     stopped = threading.Event()
@@ -123,7 +131,7 @@ def main(argv):
 
     # 2. Acquire a slot (blocks until a slot is free; reports exactly once).
     t_wait = time.monotonic()
-    slot_fd = acquire_slot(max_workers, state_dir, stopped)
+    slot_fd = acquire_slot(model.provider.max_parallel, state_dir, stopped, model.provider.slots)
     wait_time_s = time.monotonic() - t_wait
     if not stopped.is_set():
         open(os.path.join(dir_, "started"), "w").close()   # from here on the time limit of `orchestra run` counts
@@ -139,22 +147,18 @@ def main(argv):
     if output:
         msg += (f" Result file: {os.path.join(project, output)} (exactly this path, not the task folder). Write it section by section from the start. After every compaction "
                 f"of your context, first add the partial result there and name what is still missing.")
-    role_model = f"workers.roles.{role}.model"
-    model = orch_config.validate(setting, role_model if role_model in orch_config.SCHEMA else "workers.model")
     overview = os.path.join(".orchestra", "overview.md")
     if os.path.exists(os.path.join(project, overview)):
         msg += (f" Read {overview} first: project structure and findings so far. Check findings marked as unverified "
                 f"before you rely on them.")
-    cmd = ["opencode", "run", "--agent", role, "--model", model, "--auto", "--title", task,
-           "--file", os.path.join(".orchestra", task, "task.md"), msg]
-
-    proc = subprocess.Popen(cmd, cwd=project)  # stdout/stderr inherited → pass through unbuffered
+    cmd = program.command(models.PROFILES[role], model, task, msg)
+    # stdout/stderr inherited → pass through unbuffered
+    proc = subprocess.Popen(cmd, cwd=project, env=program.environment(model, default_model))
 
     # 4. Monitor compactions while opencode runs. The poll interval applies to the
     # database; the end of opencode is noticed with finer granularity so that a
     # fast worker does not add poll_interval seconds of latency.
-    compactions, max_context, output_token_count = 0, None, None
-    blocked_by_limit = False
+    blocked_by_limit = blocked_by_tokens = False
     boundary = Limit(max_compactions, lambda: output_size(project, output))
     while not stopped.is_set():
         deadline = time.monotonic() + poll_interval
@@ -162,14 +166,18 @@ def main(argv):
             time.sleep(0.2)
         if stopped.is_set() or proc.poll() is not None:
             break
-        compactions, max_context, output_token_count = db_stats(db_path, task, project, start_ms)
-        if boundary.reached(compactions) and not reported_done(dir_, task):
+        usage = program.usage(db_path, task, project, start_ms)
+        if max_tokens and (usage.billed_tokens or 0) > max_tokens and not reported_done(dir_, task):
+            blocked_by_tokens = True
+            kill_proc(proc)
+            break
+        if boundary.reached(usage.compactions) and not reported_done(dir_, task):
             blocked_by_limit = True
             kill_proc(proc)
             break
     # One last query after the end: count messages that may not be committed yet.
     if not stopped.is_set():
-        compactions, max_context, output_token_count = db_stats(db_path, task, project, start_ms)
+        usage = program.usage(db_path, task, project, start_ms)
 
     rc = proc.returncode
     duration_s = time.monotonic() - t_start
@@ -177,22 +185,30 @@ def main(argv):
     if stopped.is_set():
         kill_proc(proc)   # in case opencode ignores the signal
         # SIGTERM/SIGINT to us: opencode is terminated, exit code like death by signal (128+n).
-        final_step("cancelled", None, duration_s, wait_time_s, compactions, max_context, output_token_count, None)
+        final_step("cancelled", None, duration_s, wait_time_s, usage.compactions, usage.max_context, usage.output_tokens, None)
         os.close(slot_fd)
         sys.exit(128 + (stop_signal or signal.SIGTERM))
 
     if blocked_by_limit:
-        print(f"orchestra: {compactions} compactions, limit {max_compactions} (with a growing result {boundary.hard}). "
+        print(f"orchestra: {usage.compactions} compactions, limit {max_compactions} (with a growing result {boundary.hard}). "
               f"Brief is too large for one worker: split it and restart.", flush=True)
         print(f"ORCHESTRA_BLOCKED {task}", flush=True)
         final_step("BLOCKED", "compaction_limit",
-                  duration_s, wait_time_s, compactions, max_context, output_token_count, 0)
+                  duration_s, wait_time_s, usage.compactions, usage.max_context, usage.output_tokens, 0)
+        os.close(slot_fd)
+        sys.exit(0)
+
+    if blocked_by_tokens:
+        print(f"orchestra: {usage.billed_tokens} tokens used, limit {max_tokens} (workers.max_tokens_per_run).", flush=True)
+        print(f"ORCHESTRA_BLOCKED {task}", flush=True)
+        final_step("BLOCKED", "token_limit",
+                  duration_s, wait_time_s, usage.compactions, usage.max_context, usage.output_tokens, 0)
         os.close(slot_fd)
         sys.exit(0)
 
     status = reported_status(dir_, task)
-    final_step(status, error_cause(dir_) if status == "FAILED" else None,
-              duration_s, wait_time_s, compactions, max_context, output_token_count, rc)
+    final_step(status, error_cause(dir_, program.error_patterns) if status == "FAILED" else None,
+              duration_s, wait_time_s, usage.compactions, usage.max_context, usage.output_tokens, rc)
     os.close(slot_fd)
     sys.exit(rc if rc is not None else 0)
 
@@ -243,13 +259,13 @@ def output_size(project, output):
     return hashlib.sha256(b"\n".join(lines)).hexdigest()
 
 
-def acquire_slot(max_workers, state_dir, stopped):
+def acquire_slot(max_workers, state_dir, stopped, pool="slots"):
     """One slot = one file with an exclusive flock lock. Blocks until free; exactly one
     message when waiting is needed. The handle gets CLOSE-ON-EXEC (not inheritable by opencode)
     and stays open until the process ends — a crash frees the slot.
     Waits on `stopped`: SIGTERM/SIGINT while waiting ends the wait.
     Returns: file descriptor or -1 (terminated by signal)."""
-    slots_dir = os.path.join(state_dir, "slots")
+    slots_dir = os.path.join(state_dir, pool)
     os.makedirs(slots_dir, exist_ok=True)
     reported = False
     while not stopped.is_set():
@@ -278,73 +294,6 @@ def reported_done(dir_, task):
             return re.search(rf"ORCHESTRA_(DONE|BLOCKED) {re.escape(task)}", fh.read()) is not None
     except OSError:
         return False
-
-
-def db_stats(db_path, task, project, start_ms):
-    """Query the OpenCode database read-only: (compactions, max_context, output_tokens).
-
-    Only sessions created after start_ms (title==task, directory==project folder),
-    plus their children (parent_id, recursively). Any error (file missing, locked, different
-    schema) → (0, None, None), never a termination. Tokens/computation:
-    ctx = input + cache.read + cache.write + output + reasoning."""
-    try:
-        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-    except sqlite3.Error:
-        return 0, None, None
-    try:
-        con.row_factory = sqlite3.Row
-        matched = [(r["id"], r["parent_id"]) for r in con.execute(
-            "SELECT id, parent_id FROM session_v2 WHERE title = ? AND directory = ? "
-            "AND time_created >= ?", (task, project, start_ms))]
-        matched_ids = {i for i, _ in matched}
-        main = [i for i, parent in matched if parent not in matched_ids]
-        known = set(main)
-        frontier = set(main)
-        while frontier:
-            q = ",".join("?" * len(frontier))
-            children = {r["id"] for r in con.execute(
-                f"SELECT id FROM session_v2 WHERE parent_id IN ({q})", sorted(frontier))}
-            children -= known
-            if not children:
-                break
-            known |= children
-            frontier = children
-        compactions = 0
-        max_context = None
-        output_token_count = 0
-        if known:
-            q = ",".join("?" * len(known))
-            for row in con.execute(
-                    f"SELECT type, data FROM session_message WHERE session_id IN ({q})",
-                    sorted(known)):
-                if row["type"] == "compaction":
-                    compactions += 1
-                    continue
-                if row["type"] != "assistant":
-                    continue
-                try:
-                    d = json.loads(row["data"])
-                except ValueError:
-                    continue
-                tokens = d.get("tokens") or {}
-                inp = tokens.get("input", 0) or 0
-                out = tokens.get("output", 0) or 0
-                reason = tokens.get("reasoning", 0) or 0
-                cache = tokens.get("cache") or {}
-                cache_read = cache.get("read", 0) or 0
-                cache_write = cache.get("write", 0) or 0
-                output_token_count += out + reason
-                ctx = inp + cache_read + cache_write + out + reason
-                max_context = ctx if max_context is None else max(max_context, ctx)
-        return compactions, max_context, output_token_count
-    except Exception:
-        # Missing, locked, different schema: never lead to termination.
-        return 0, None, None
-    finally:
-        try:
-            con.close()
-        except Exception:
-            pass
 
 
 def descendants(pid):
@@ -399,22 +348,14 @@ def _kill_opencode(proc):
             return None
 
 
-# Known messages at the end of log.txt → cause in the run log, so errors can be counted across sessions
-ERROR_PATTERNS = (
-    ("Compaction summary reached the output token limit", "summary_too_long"),
-    ("Unsupported package", "opencode_start_error"),
-    ("Agent not found", "opencode_start_error"),
-)
-
-
-def error_cause(dir_):
+def error_cause(dir_, patterns):
     """Cause of a run without a completion message from the last 50 log lines, otherwise `unknown`."""
     try:
         with open(os.path.join(dir_, "log.txt"), encoding="utf-8", errors="replace") as fh:
             tail = "".join(fh.readlines()[-50:])
     except OSError:
         return "unknown"
-    return next((root_cause for pattern, root_cause in ERROR_PATTERNS if pattern in tail), "unknown")
+    return next((root_cause for pattern, root_cause in patterns if pattern in tail), "unknown")
 
 
 def reported_status(dir_, task):
@@ -431,7 +372,7 @@ def reported_status(dir_, task):
     return "FAILED"
 
 
-def write_stats(dir_, duration_s, wait_time_s, compactions, max_context, output_token_count, exit_code):
+def write_stats(dir_, duration_s, wait_time_s, compactions, max_context, output_token_count, exit_code, **more):
     """stats.json with the measured values of the run; values that cannot be determined are null."""
     stats = {
         "duration_s": round(duration_s, 1),
@@ -440,6 +381,7 @@ def write_stats(dir_, duration_s, wait_time_s, compactions, max_context, output_
         "max_context": max_context,
         "output_tokens": output_token_count,
         "exit_code": exit_code,
+        **more,
     }
     try:
         with open(os.path.join(dir_, "stats.json"), "w", encoding="utf-8") as fh:

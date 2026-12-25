@@ -179,15 +179,82 @@ A project only needs its own `CLAUDE.md` if it has **project-specific** conventi
 ## Configuration: which file for what
 | What to change? | File |
 |---|---|
-| Model of a role, role description | `config/opencode/agents/<role>.md` (line `model:`) |
-| New role | new file `config/opencode/agents/<name>.md` |
+| Which model a profile uses, providers, cloud models | `~/.config/orchestra/config.toml`, see "Models and providers" |
+| Role description and permissions | `config/opencode/agents/<role>.md` |
 | Worker prompts: rules for all (handoff, limits) | `config/opencode/AGENTS.md` |
 | Addresses of this machine, mode, worker limits | `~/.config/orchestra/orchestra.env` (created by install.sh) and `~/.config/orchestra/config.toml` (created by `orchestra init`) |
-| Forbidden commands, model context limit, MCP tools | `config/opencode/opencode.jsonc` (template, then `install.sh`) |
+| Forbidden commands, model context limit, MCP tools | `config/opencode/opencode.jsonc` (template, then `orchestra config apply`) |
 | Master prompt: workflow, review duty, approvals | `config/claude/master.md` (default), `config/claude/skills/orchestra/SKILL.md` (`--full` and `/orchestra`) |
 | Memory rules / memory hooks | `config/claude/rules/memory/` / `config/claude/memory-hooks.json` |
 | Key bindings, notifications | `config/herdr/config.toml` |
 | GitHub PR review (PR-Agent with Claude) | `config/github/` → copy into the target repo |
+
+### Models and providers
+Every worker runs with a **profile** that sets its permissions. The profile leads to a model, the model to a provider:
+
+| Profile | May | Short name |
+|---|---|---|
+| `read` | read and analyze; edits only in `.orchestra/` | |
+| `research` | the same, plus web search | `researcher` |
+| `write` | change files | `worker`, `coder` (with coding rules) |
+
+The edit tool is blocked for `read` and `research`; shell commands are not. If files of a git project still changed,
+the run counts as failed (exit 3); nothing is discarded. If another worker ran at the same time, it is only a warning.
+
+Without the following sections everything uses `workers.model` on the Ollama server. They are only valid in your
+own `~/.config/orchestra/config.toml`; a project file cannot set providers, models, keys or the memory.
+
+```toml
+# Ollama: exists already as provider "ollama" (address: services.ollama)
+[models.qwen]
+provider = "ollama"
+name = "qwen4_64k:latest"
+context = 65536                # must match num_ctx of the variant
+
+# A local server with the OpenAI interface (llama.cpp, vLLM, LM Studio)
+[providers.gpu-box]
+type = "openai-compatible"
+url = "http://192.168.1.20:8000/v1"
+
+[models.local-coder]
+provider = "gpu-box"
+name = "my-model"
+context = 131072
+
+# A cloud provider: costs money, and briefs and the files read are sent there
+[providers.cloud]
+type = "anthropic"             # or openai-compatible
+url = "https://api.anthropic.com/v1"
+key_file = "~/.config/orchestra/keys/cloud"   # only the key, chmod 600
+max_parallel = 3               # own slots, does not wait for the graphics card
+
+[models.big]
+provider = "cloud"
+name = "<model name of the provider>"
+context = 200000
+output = 32000                 # tokens per answer
+compaction_buffer = "15%"      # reserve at which OpenCode summarizes
+compaction_keep = 12000        # tokens kept verbatim afterwards
+
+[profiles]
+write = "qwen"
+read = "big"
+
+[workers]
+max_tokens_per_run = 500000    # ends a run that used more (0 = no limit)
+```
+
+```bash
+orchestra model list                 # models, provider (local or cloud), profiles
+orchestra model test big             # server reachable, model listed, tool use works (real call)
+orchestra model use read big         # change a profile and apply it
+orchestra run write t1 "…" --model big   # only this run
+orchestra memory test                # connection, tools, search; writes nothing
+orchestra memory set <url|none>      # change the memory everywhere
+```
+
+Orchestra never switches from a local to a cloud model on its own. `orchestra config check` reports broken
+references, readable key files, and compaction values that cannot work.
 
 ### config.toml: example
 `orchestra init` creates `~/.config/orchestra/config.toml` (at most five questions, each with a suggestion;
