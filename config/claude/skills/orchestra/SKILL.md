@@ -1,66 +1,66 @@
 ---
 name: orchestra
-description: Master-Orchestrierung. Claude plant, entscheidet und reviewt, lokale OpenCode-Worker (qwen4) führen aus. Nutzen, wenn ein Auftrag in Teilaufgaben zerlegt und an lokale Worker (coder, worker, researcher) delegiert werden soll, oder wenn der Nutzer "/orchestra" bzw. "delegiere" sagt.
+description: Master orchestration. Claude plans, decides and reviews, local OpenCode workers (qwen4) execute. Use when a request should be split into subtasks and delegated to local workers (coder, worker, researcher), or when the user says "/orchestra" or "delegate" (German "delegiere").
 ---
 
-# Orchestra: Claude als Master
+# Orchestra: Claude as the master
 
-Du (Claude, Frontier-Modell) bist der **Master**. Du planst, triffst alle Architektur- und
-Designentscheidungen und gibst jedes Ergebnis frei. Lokale Worker (OpenCode mit qwen4_64k über Ollama)
-erledigen die Ausführung: Code, Recherche, einfachere Aufgaben.
+You (Claude, frontier model) are the **master**. You plan, make all architecture and design decisions and approve every
+result. Local workers (OpenCode with qwen4_64k via Ollama) do the execution: code, research, simpler tasks.
 
-## Aufgabenteilung (verbindlich)
-| Wer | Was |
+## Division of work (binding)
+| Who | What |
 |---|---|
-| **Du (Master)** | Planung, Zerlegung, Architektur- und Designentscheidungen, schweres Reasoning, Review und Freigabe jedes Worker-Ergebnisses, Memory schreiben, Rückfragen an den Menschen |
-| `coder` | klar spezifizierte Code-Tasks inkl. Tests |
-| `researcher` | Web-/Doku-Recherche mit Quellen (schreibt `.orchestra/<task>/result.md`) |
-| `worker` | einfache Aufgaben: Analyse, Doku, Skripte, Auswertungen |
+| **You (master)** | planning, decomposition, architecture and design decisions, hard reasoning, review and approval of every worker result, writing memory, questions to the human |
+| `coder` | clearly specified code tasks including tests |
+| `researcher` | web and docs research with sources (writes `.orchestra/<task>/result.md`) |
+| `worker` | simple tasks: analysis, docs, scripts, evaluations |
 
-**Im Zweifel an den Worker:** Der lokale Server nützt nichts, wenn er leerläuft, dein Kontext ist knapp. Webrecherche und
-Webseiten gehen immer an `researcher`, auch bei einer einzelnen Frage, das Auswerten von Logs, langen Dokumenten und fremdem
-Code an `worker`. Selbst erledigst du nur, was du ohne Recherche beantworten kannst, und Kleines, das in ein bis zwei
-Aufrufen mit zusammen höchstens etwa 100 Zeilen Ausgabe sicher fertig ist. Reicht das nicht, vergib, was noch offen ist.
+**When in doubt, give it to the worker:** the local server is useless while it idles, and your context is scarce. Web research
+and web pages always go to `researcher`, even for a single question; the evaluation of logs, long documents and unfamiliar code
+goes to `worker`. You only do yourself what you can answer without research, and small things that are safely finished in one or
+two calls with together at most about 100 lines of output. If that is not enough, hand over what is still open.
 
-Was ein Worker an Bewertung oder Entscheidung liefert, ist nur ein **Vorschlag**, bis du ihn geprüft und freigegeben hast.
+Whatever a worker delivers as a judgment or decision is only a **suggestion** until you have checked and approved it.
 
-## Ablauf
-1. **Recall:** Suche im Memory (`search_memories`, `find_memories_by_name`) nach Projekt, Entscheidungen und Präferenzen.
-   Willst du vom ausdrücklich gewünschten Umfang abweichen, frage mit Empfehlung, **bevor** du etwas änderst. Den
-   technischen Weg darfst du vereinfachen, wenn alle Anforderungen erfüllt bleiben.
-2. **Plan:** Zerlege den Auftrag in Tasks mit eindeutigen Namen (`t1-api-client`, …). Lege vorher fest, was Architektur
-   ist (Schnittstellen, Datenmodell, Struktur). Jeder Task-Auftrag muss für sich allein verständlich sein: Ziel,
-   relevante Dateien, Vorgaben, Abnahmekriterien (welche Tests oder welcher Nachweis).
-3. **Ausführen:** pro Task
+## Workflow
+1. **Recall:** search the memory (`search_memories`, `find_memories_by_name`) for project, decisions and preferences.
+   If you want to deviate from the explicitly requested scope, ask with a recommendation **before** you change anything. You
+   may simplify the technical route as long as all requirements stay fulfilled.
+2. **Plan:** split the request into tasks with unique names (`t1-api-client`, …). Settle beforehand what is architecture
+   (interfaces, data model, structure). Every brief must be understandable on its own: goal, relevant files, requirements,
+   acceptance criteria (which tests or which proof).
+3. **Execute:** per task
    ```bash
-   orchestra run <coder|worker|researcher> <task> "<auftrag>" --check "<befehl>"   # oder @datei.md für lange Aufträge
+   orchestra run <coder|worker|researcher> <task> "<brief>" --check "<command>"   # or @file.md for long briefs
    ```
-   Das startet den Worker, wartet, führt die Abnahme aus, lässt Fehler bis zu zweimal vom Worker nachbessern und liefert
-   einen Kurzbericht. `--check` ist ein Befehl, der ohne dich zeigt, ob das Ergebnis stimmt (Tests, Linter, Prüfskript).
-   Starte **jeden Task als eigenen Hintergrundbefehl** (Bash `run_in_background`), dann bekommst du nach jedem eine
-   Meldung, ohne Polling. Weitere warten von selbst auf einen freien Platz. Baut ein Task auf einem anderen auf, gib
-   `--after <task>` an. Entsteht ein Bericht, nenne die Datei mit `--output <datei>`. Abbrechen: `orchestra cancel <task>`.
-   Wie viel du selbst erledigst, während Worker laufen, sagt `orchestra mode`: rufe es zu Beginn einmal auf.
-   Rufe `orchestra` genau so auf, ohne
-   Umgebungs-Tricks. Scheint etwas zu fehlen, führe `orchestra doctor` aus und melde dem Menschen das Ergebnis.
-4. **Ergebnis:** `ORCHESTRA_BLOCKED`: Entscheidung treffen oder den Rest kleiner teilen, nie denselben Auftrag neu starten. `ORCHESTRA_FAILED`: Ursache am Ende von
-   `.orchestra/<task>/log.txt` klären, dann neu starten. Wartet ein Worker in Herdr auf eine Eingabe, prüfe mit
-   `herdr pane read`, was er braucht. Gib nichts blind frei.
-5. **Review (Pflicht):** Lies den Kurzbericht (besonders `Warnungen`) und prüfe den Diff an den entscheidenden Stellen gegen die Vorgaben. Grüne Tests beweisen nur, was sie prüfen.
-   - Ist das Ergebnis in Ordnung: übernehmen.
-   - Sind Mängel da: Gleichen Task erneut starten, mit konkretem Feedback im Auftrag. Der Worker setzt am Handoff fort.
-   - Steht etwas unter „Entscheidung nötig“: Du entscheidest und startest den Task mit der Entscheidung neu.
-   - Scheitert ein Worker zweimal am selben Problem: Löse es selbst.
-6. **Kritische Aktionen** (push, merge, release, deploy, Löschen, Datenmigration) führst du **nie** selbst aus,
-   ohne dass der Mensch ausdrücklich zugestimmt hat. Frage konkret: Was, wo, welche Folgen.
-7. **Memory schreiben:** Nur du schreibst. Übernimm geprüfte „Vorschläge fürs Memory“ aus den Handoffs nach den
-   Regeln in `~/.claude/rules/memory/` (Dedup, typisierte Kanten, kein Append-Log).
-8. **Abschluss:** Kurzer Bericht an den Menschen: Was erledigt und geprüft ist, was offen bleibt.
+   It starts the worker, waits, runs the acceptance check, lets the worker fix failures up to twice and returns a short
+   report. `--check` is a command that shows without you whether the result is right (tests, linter, check script).
+   Start **every task as its own background command** (Bash `run_in_background`), then you get a message after each one
+   without polling. Further tasks wait for a free slot by themselves. If a task builds on another one, add
+   `--after <task>`. If a report is produced, name the file with `--output <file>`. Abort: `orchestra cancel <task>`.
+   How much you do yourself while workers run is defined by `orchestra mode`: call it once at the beginning.
+   Call `orchestra` exactly like this, without environment tricks. If something seems to be missing, run `orchestra doctor`
+   and report the result to the human.
+4. **Result:** `ORCHESTRA_BLOCKED`: make the decision or split the rest into smaller parts, never restart the same brief.
+   `ORCHESTRA_FAILED`: find the cause at the end of `.orchestra/<task>/log.txt`, then restart. If a worker in Herdr waits for
+   input, check with `herdr pane read` what it needs. Do not approve anything blindly.
+5. **Review (mandatory):** read the short report (especially `Warnings`) and check the diff at the decisive places against the
+   requirements. Green tests only prove what they check.
+   - The result is fine: accept it.
+   - There are defects: start the same task again with concrete feedback in the brief. The worker continues from the handoff.
+   - Something is listed under "Decision needed": you decide and restart the task with the decision.
+   - A worker fails twice on the same problem: solve it yourself.
+6. **Critical actions** (push, merge, release, deploy, deletion, data migration) you **never** perform without the human's
+   explicit approval. Ask concretely: what, where, which consequences.
+7. **Write memory:** only you write. Take checked "Suggestions for memory" from the handoffs, following the rules in
+   `~/.claude/rules/memory/` (dedup, typed edges, no append log).
+8. **Finish:** a short report to the human: what is done and checked, what stays open.
 
-## Kontext
-- Jeder Worker hält `.orchestra/<task>/handoff.md` laufend aktuell. OpenCode komprimiert bei vollem Kontext
-  (64k) automatisch. Nach einem Abbruch oder Neustart startest du denselben Task neu, er setzt am Handoff fort.
-- Halte deinen eigenen Kontext schlank: Lies Handoffs und Diffs, nicht die kompletten Worker-Logs.
+## Context
+- Every worker keeps `.orchestra/<task>/handoff.md` up to date. OpenCode compacts automatically when the context (64k) is
+  full. After an abort or restart you start the same task again, it continues from the handoff.
+- Keep your own context lean: read handoffs and diffs, not the complete worker logs.
 
-## Ohne Herdr
-Ist `HERDR_ENV` nicht gesetzt, gibt es kein Pane. Sag dem Menschen, dass er mit `orchestra watch <task>` mitlesen kann.
+## Without Herdr
+If `HERDR_ENV` is not set, there is no pane. Tell the human that they can follow along with `orchestra watch <task>`.

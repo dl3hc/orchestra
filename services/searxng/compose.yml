@@ -1,5 +1,5 @@
-# SearXNG: private Metasuchmaschine für den Researcher (nur auf localhost erreichbar).
-# Wird vom Installer nach ~/.config/orchestra/searxng/ kopiert und dort gestartet.
+# SearXNG: private metasearch engine for the researcher (reachable on localhost only).
+# The installer copies it to ~/.config/orchestra/searxng/ and starts it there.
 services:
   searxng:
     image: docker.io/searxng/searxng:latest

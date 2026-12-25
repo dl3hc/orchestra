@@ -22,7 +22,7 @@ orchestra repo) is only a safety net and speaks up in three situations:
 |---|---|---|
 | `MEMORY-CHECK` attached to a user message | Work since the last memory write is still unreviewed | Answer the user's request; write what is durable along the way. No separate step, no comment about it |
 | `MEMORY-CHECK` when you stop (only after a lot of work) | Same, asked once | Write what is durable, or write nothing. Then finish with one short line; your report above stays valid, do not repeat or replace it |
-| Session start: "Offen aus früheren Sitzungen" + file paths | An earlier session ended with unreviewed work | When convenient: read the file, verify, write what is durable, delete the file |
+| Session start: "Open from earlier sessions" + file paths | An earlier session ended with unreviewed work | When convenient: read the file, verify, write what is durable, delete the file |
 
 A `MEMORY-CHECK` is never a request to invent an entry. Most of the time, having written in time, you will not see one.
 

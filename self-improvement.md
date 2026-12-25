@@ -1,36 +1,36 @@
-# Selbstverbesserung: Ziel und Stand
+# Self-improvement: goal and state
 
-Diese Datei hält, was Orchestra leisten soll, und die Zielwerte der Kennzahlen.
-Sie ist öffentlich: keine Projektnamen, keine Pfade, keine Auftragstexte und
-keine Logauszüge aus Sessions — diese Regel gilt für diese Datei.
-`orchestra improve` liest hier nur die Tabelle unter „Kennzahlen" und ändert
-sie nie; Messwerte trägt der Mensch nach einer Session von Hand ein.
+This file records what Orchestra should achieve, and the target values of the metrics.
+It is public: no project names, no paths, no task texts and no log excerpts from
+sessions — this rule applies to this file.
+`orchestra improve` only reads the table under "Metrics" and never changes it;
+a human enters measured values by hand after a session.
 
-## Ziel
+## Goal
 
-Der Master plant, entscheidet, nimmt ab und arbeitet mit, statt zu warten;
-lokale Worker führen aus. Der Maßstab: weniger Fehlschläge und weniger
-Kontingent bei gleicher Qualität der Ergebnisse.
+The master plans, decides, accepts and works along instead of waiting;
+local workers execute. The yardstick: fewer failures and less quota
+with the same quality of results.
 
-## Kennzahlen
+## Metrics
 
-| Schlüssel | Bedeutung | Richtung | Zielwert | letzter Messwert |
+| Key | Meaning | Direction | Target | Last measured value |
 |---|---|---|---|---|
-| `erster_versuch_abgenommen` | Anteil der Aufträge, die beim ersten Versuch die Abnahme bestehen | mindestens | 80 % | 50 % (3 von 6) |
-| `blockiert_wegen_komprimierungsgrenze` | Anteil beendeter Läufe, die an der Komprimierungsgrenze scheitern | höchstens | 5 % | 25 % (2 von 8) |
-| `verlorene_worker_zeit` | Anteil der gesamten Worker-Zeit, der in Läufen ohne verwertbares Ergebnis steckt | höchstens | 10 % | 55 % |
-| `master_token_je_auftrag` | Vom Master gelesene Token je abgeschlossenem Auftrag | sinkend | (kein Zielwert) | 2,5 Mio. |
+| `first_try_accepted` | Share of tasks that pass acceptance on the first attempt | at_least | 80 % | 50 % (3 of 6) |
+| `blocked_by_compaction_limit` | Share of finished runs that fail at the compaction limit | at_most | 5 % | 25 % (2 of 8) |
+| `lost_worker_time` | Share of the total worker time spent in runs without a usable result | at_most | 10 % | 55 % |
+| `master_tokens_per_task` | Tokens read by the master per completed task | decreasing | (no target) | 2.5 M |
 
-Ausgangswerte: eine Session mit acht Läufen, gemessen mit dem Stand vor dem Umbau (Grenze 5, keine Fortschrittsprüfung),
-bewusste Abbrüche nicht mitgezählt. Die Token enthalten wiederholt aus dem Cache Gelesenes.
+Baseline: one session with eight runs, measured with the state before the rebuild (limit 5, no progress check),
+intentional aborts not counted. The tokens include content read repeatedly from the cache.
 
-## Offene Schwachstellen
+## Open weaknesses
 
-- Aufträge zu groß zugeschnitten: 2 von 6 Aufträgen endeten an der Komprimierungsgrenze.
-- Lauf bricht beim Zusammenfassen oder an der Ausgabegrenze ab: 2 Läufe.
+- Tasks cut too large: 2 of 6 tasks ended at the compaction limit.
+- Run aborts while summarizing or at the output limit: 2 runs.
 
-## Entscheidungen
+## Decisions
 
-Übernommene oder verworfene Änderungen stehen hier: kurz, mit Messergebnis.
+Adopted or discarded changes are listed here: short, with the measured result.
 
-- (noch keine)
+- (none yet)

@@ -1,20 +1,20 @@
-// VORLAGE der OpenCode-Konfiguration für die lokalen Worker.
-// install.sh erzeugt daraus ~/.config/opencode/opencode.jsonc als Kopie und setzt dabei die Adressen
-// (__OLLAMA_URL__, __MEMORY_URL__, __SEARXNG_URL__) fest ein. Keine Umgebungsvariablen: Herdr-Panes und
-// direkt gestartetes OpenCode erben sie nicht. Nach Änderungen hier: install.sh erneut ausführen.
-// Die Rollen (coder, worker, researcher) stehen je als eigene Datei in agents/<rolle>.md,
-// dort steht auch, welches Modell die Rolle nutzt.
+// TEMPLATE of the OpenCode configuration for the local workers.
+// install.sh turns it into the copy ~/.config/opencode/opencode.jsonc and writes the addresses
+// (__OLLAMA_URL__, __MEMORY_URL__, __SEARXNG_URL__) into it. No environment variables: Herdr panes and
+// an OpenCode started directly do not inherit them. After changes here: run install.sh again.
+// The roles (coder, worker, researcher) each have their own file in agents/<role>.md,
+// which also says which model the role uses.
 {
   "$schema": "https://opencode.ai/config.json",
 
-  // ── Lokale Modelle (Ollama) ───────────────────────────────────────────
-  // Alle lokalen Rollen nutzen dasselbe Modell, so muss Ollama nicht zwischen Modellen im VRAM wechseln.
-  // qwen4_64k = qwen4:latest mit num_ctx 65536 (gemessen: ~108 tok/s, komplett im VRAM (22,4 GB)).
-  // "limit.context" sagt OpenCode, wann es komprimieren muss, und muss zu num_ctx der Variante passen.
+  // ── Local models (Ollama) ─────────────────────────────────────────────
+  // All local roles use the same model, so Ollama does not have to swap models in VRAM.
+  // qwen4_64k = qwen4:latest with num_ctx 65536 (measured: ~108 tok/s, completely in VRAM (22.4 GB)).
+  // "limit.context" tells OpenCode when to compact and must match the num_ctx of the variant.
   "providers": {
     "ollama": {
-      // Paket fest angeben: sonst kommt es erst aus dem nachgeladenen Provider-Katalog, und ein Kaltstart
-      // von "opencode run" bricht oft vorher mit "Unsupported package for ollama/…" ab (OpenCode 2.6.4).
+      // Name the package explicitly: otherwise it comes from the provider catalog that is loaded later, and a cold start
+      // of "opencode run" often aborts first with "Unsupported package for ollama/…" (OpenCode 2.6.4).
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": { "baseURL": "__OLLAMA_URL__/v1" },
       "models": {
@@ -23,16 +23,16 @@
     }
   },
 
-  // Standard-Rolle, wenn nichts anderes angegeben ist
+  // Default role if nothing else is given
   "default_agent": "worker",
-  // Modell auch für alles ohne eigene Angabe (Hilfs-Agents, Titel, Zusammenfassungen):
-  // sonst sucht OpenCode einen Standard-Anbieter, der hier nicht konfiguriert ist
+  // Model for everything without its own setting, too (helper agents, titles, summaries):
+  // otherwise OpenCode looks for a default provider that is not configured here
   "model": "__MODEL__",
   "small_model": "__MODEL__",
 
-  // ── Werkzeuge per MCP ───────────────────────────────────────────────────────────
-  // memory:  persistentes Neo4j-Memory (Worker dürfen nur lesen, siehe permissions)
-  // searxng: Websuche über die eigene SearXNG-Instanz (Adresse setzt install.sh; ohne Websuche entfernt es die Zeile)
+  // ── Tools via MCP ───────────────────────────────────────────────────────────────
+  // memory:  persistent Neo4j memory (workers may only read, see permissions)
+  // searxng: web search via our own SearXNG instance (install.sh sets the address; without web search it removes the line)
   "mcp": {
     "servers": {
       "memory":  { "type": "remote", "url": "__MEMORY_URL__", "oauth": false },
@@ -40,16 +40,16 @@
     }
   },
 
-  // ── Kontextgrenze ───────────────────────────────────────────────────────────────
-  // Kurz bevor der Kontext voll ist, fasst OpenCode die Sitzung zusammen und arbeitet mit
-  // frischem Kontext weiter. Der dauerhafte Arbeitsstand steht zusätzlich in
-  // .orchestra/<task>/handoff.md (siehe AGENTS.md).
-  // "background": false — Zusammenfassung auf Vorrat aus, weil Ollama nur eine Anfrage zur
-  // Zeit bearbeitet und der Worker sonst bis zu 59 s stillstände.
+  // ── Context limit ───────────────────────────────────────────────────────────────
+  // Shortly before the context is full, OpenCode summarizes the session and continues with a
+  // fresh context. The lasting state of the work is also kept in
+  // .orchestra/<task>/handoff.md (see AGENTS.md).
+  // "background": false — no summaries in advance, because Ollama handles only one request at a
+  // time and the worker would otherwise stall for up to 59 s.
   "compaction": { "auto": true, "buffer": "15%", "keep": { "tokens": 12000 }, "background": false },
 
-  // ── Was Worker NIE dürfen (gilt für alle Rollen) ───────────────────────────────
-  // Die letzte passende Regel gewinnt. Kritisches entscheidet der Master bzw. der Mensch.
+  // ── What workers must NEVER do (applies to all roles) ──────────────────────────
+  // The last matching rule wins. Critical things are decided by the master or the human.
   "permissions": [
     { "action": "*",     "resource": "*",                 "effect": "allow" },
     { "action": "shell", "resource": "git push*",         "effect": "deny" },
@@ -61,13 +61,15 @@
     { "action": "shell", "resource": "gh release*",       "effect": "deny" },
     { "action": "shell", "resource": "docker rm*",        "effect": "deny" },
     { "action": "shell", "resource": "systemctl*",        "effect": "deny" },
+    // nobody answers during a run: OpenCode would cancel the question and tell the worker to go on with assumptions
+    { "action": "question", "resource": "*",              "effect": "deny" },
     { "action": "memory_create_entities",     "resource": "*", "effect": "deny" },
     { "action": "memory_add_observations",    "resource": "*", "effect": "deny" },
     { "action": "memory_create_relations",    "resource": "*", "effect": "deny" },
     { "action": "memory_delete_entities",     "resource": "*", "effect": "deny" },
     { "action": "memory_delete_observations", "resource": "*", "effect": "deny" },
     { "action": "memory_delete_relations",    "resource": "*", "effect": "deny" },
-    // nur im Fork mit Traversierung vorhanden; Worker lesen (get_neighbors, find_path), sperren aber nichts
+    // only present in the fork with traversal; workers read (get_neighbors, find_path) but lock nothing
     { "action": "memory_acquire_lock",        "resource": "*", "effect": "deny" },
     { "action": "memory_release_lock",        "resource": "*", "effect": "deny" }
   ]

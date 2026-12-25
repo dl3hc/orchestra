@@ -1,8 +1,8 @@
-"""Benchmark: Antwortgeschwindigkeit von Ollama-Modellen bei verschiedenen Kontextlängen.
+"""Benchmark: response speed of Ollama models at different context lengths.
 
-Misst pro (Modell, num_ctx, Promptgröße): Ladezeit, Prompt-Verarbeitung (tok/s), Generierung (tok/s),
-Zeit bis zum ersten Token und ob das Modell vollständig in den VRAM passt (size_vram == size).
-num_ctx wird pro Anfrage gesetzt — am Server wird nichts dauerhaft geändert.
+Measures per (model, num_ctx, prompt size): load time, prompt processing (tok/s), generation (tok/s),
+time to first token and whether the model fits entirely in VRAM (size_vram == size).
+num_ctx is set per request — nothing is changed permanently on the server.
 
     uv run python tools/bench_ctx.py --host http://localhost:11434 --models qwen4:latest --ctx 131072 65536
 """
@@ -15,15 +15,15 @@ import uuid
 
 import httpx
 
-FILLER = ("Der folgende Abschnitt ist Kontextmaterial aus einer Codebasis. "
+FILLER = ("The following section is context material from a codebase. "
           "def process(item):\n    return transform(item) if item.valid else None\n")
 
 
 def prompt_of(tokens: int) -> str:
-    # ~4 Zeichen pro Token; am Ende eine kurze, eindeutige Aufgabe
+    # ~4 characters per token; at the end a short, unique task
     body = (FILLER * (tokens * 4 // len(FILLER) + 1))[: tokens * 4]
-    # eindeutiger Anfang, damit Ollamas Prompt-Cache (KV-Reuse) die Messung nicht verfälscht
-    return f"Lauf {uuid.uuid4()}\n" + body +"\n\nAufgabe: Nenne in genau einem Satz, worum es im Material geht."
+    # unique start so that Ollama's prompt cache (KV reuse) does not skew the measurement
+    return f"Run {uuid.uuid4()}\n" + body +"\n\nTask: Name in exactly one sentence what the material is about."
 
 
 def run(host: str, model: str, num_ctx: int, tokens: int) -> dict:

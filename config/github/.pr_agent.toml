@@ -1,11 +1,11 @@
-# Repo-Root des Ziel-Repos. Ergänzt die Workflow-Einstellungen.
+# Repo root of the target repo. Extends the workflow settings.
 [pr_reviewer]
 require_tests_review = true
 require_security_review = true
 num_max_findings = 8
 extra_instructions = """
-Die Änderung stammt von einer autonomen Agent-Orchestrierung. Prüfe besonders:
-Tests vorhanden und sinnvoll, keine Secrets, keine destruktiven Migrationen, Konsistenz mit bestehender Architektur.
+The change comes from an autonomous agent orchestration. Check in particular:
+tests exist and make sense, no secrets, no destructive migrations, consistency with the existing architecture.
 """
 
 [pr_code_suggestions]

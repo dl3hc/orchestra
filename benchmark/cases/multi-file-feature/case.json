@@ -1,0 +1,7 @@
+{
+  "name": "multi-file-feature",
+  "role": "coder",
+  "check_command": "python3 -m unittest discover",
+  "time_limit_s": 3600,
+  "group": "open"
+}
