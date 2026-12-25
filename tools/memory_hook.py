@@ -13,7 +13,7 @@ MIN_TOOLS, MIN_CHARS = 5, 15000    # ab hier fragt Stop sofort nach (kostet eine
 OPEN_TOOLS, OPEN_CHARS = 3, 3000   # ab hier gilt Arbeit als offen (Erinnerung nebenbei bzw. Ablage am Ende)
 WRITE = {"add_observations", "create_entities", "create_relations", "delete_observations", "delete_entities", "delete_relations"}
 MARK = "MEMORY-CHECK"
-NOTE = "Vor dem Schlussbericht: MEMORY-CHECK"   # steht am Ende jedes Berichts von `orchestra run`
+NOTE = "Before the final report: MEMORY-CHECK"   # steht am Ende jedes Berichts von `orchestra run`
 ASK = (MARK + ": Seit dem letzten Memory-Eintrag ist Arbeit angefallen. Gibt es daraus dauerhaftes, geprüftes Wissen "
        "(Entscheidung, Befund, Struktur, Statuswechsel)? Dann jetzt schreiben. Wenn nicht: nichts schreiben.")
 

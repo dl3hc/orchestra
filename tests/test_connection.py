@@ -104,14 +104,14 @@ class Mode(Base):
 
     def test_report_names_mode_and_budget(self):
         k = orch_config.load_config(str(self.p))
-        self.assertEqual(run_report.master_line(k, 0), "Betriebsart: ausgewogen")
+        self.assertEqual(run_report.master_line(k, 0), "Mode: ausgewogen")
         log = Path(self.env["HOME"]) / ".claude" / "projects" / "x" / "s1.jsonl"
         log.parent.mkdir(parents=True)
         log.write_text(json.dumps({"type": "assistant", "timestamp": "2026-01-01T00:00:00Z", "message": {
             "id": "m", "usage": {"input_tokens": 40000, "cache_read_input_tokens": 900000}}}) + "\n")
         with mock.patch.dict(os.environ, CLAUDE_CODE_SESSION_ID="s1"):
-            self.assertIn("40000 Token neu gelesen (Budget 30000): überschritten", run_report.master_line(k, 0))
-            self.assertIn(" 0 Token", run_report.master_line(k, 1893456000000))   # nur seit Beginn des Laufs
+            self.assertIn("Master newly read 40000 tokens in the meantime (budget 30000): exceeded", run_report.master_line(k, 0))
+            self.assertIn(" 0 tokens", run_report.master_line(k, 1893456000000))   # nur seit Beginn des Laufs
 
 
 class Master(Base):
