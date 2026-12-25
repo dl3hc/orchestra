@@ -1,4 +1,4 @@
-"""Konfiguration und Betriebsart in bin/orchestra, Master-Start und Worker-Aufruf."""
+"""Configuration and mode in bin/orchestra, master start and worker invocation."""
 import json
 import os
 import subprocess
@@ -52,8 +52,8 @@ class Environment(Base):
         proc_env = (self.t / "home" / "environment").read_text().splitlines()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse([z for z in proc_env if z.startswith(("ORCHESTRA_MAX_WORKERS=", "SEARXNG_URL="))])
-        self.assertIn("ORCHESTRA_MAX_COMPACTIONS=4", proc_env)   # vom Aufrufer gesetzt: bleibt
-        self.assertIn("ORCHESTRA_POLL=9", proc_env)              # steht nicht in config.toml: bleibt wie bisher
+        self.assertIn("ORCHESTRA_MAX_COMPACTIONS=4", proc_env)   # set by the caller: stays
+        self.assertIn("ORCHESTRA_POLL=9", proc_env)              # not in config.toml: stays as before
         self.assertIn("BASH_MAX_OUTPUT_LENGTH=12000", proc_env)
         self.assertIn("workers.max_parallel = 7  [orchestra.env]", self.cli("config", "show").stdout)
 
@@ -98,9 +98,9 @@ class Mode(Base):
     def test_unknown_and_broken_file(self):
         self.assertEqual(self.cli("mode", "turbo").returncode, 2)
         (self.p / ".orchestra").mkdir()
-        (self.p / ".orchestra" / "config.toml").write_text("[kaputt\n")
+        (self.p / ".orchestra" / "config.toml").write_text("[broken\n")
         self.assertEqual(self.cli("mode", "schnell").returncode, 1)
-        self.assertEqual(self.file(), "[kaputt\n")
+        self.assertEqual(self.file(), "[broken\n")
 
     def test_report_names_mode_and_budget(self):
         k = orch_config.load_config(str(self.p))
@@ -111,7 +111,7 @@ class Mode(Base):
             "id": "m", "usage": {"input_tokens": 40000, "cache_read_input_tokens": 900000}}}) + "\n")
         with mock.patch.dict(os.environ, CLAUDE_CODE_SESSION_ID="s1"):
             self.assertIn("Master newly read 40000 tokens in the meantime (budget 30000): exceeded", run_report.master_line(k, 0))
-            self.assertIn(" 0 tokens", run_report.master_line(k, 1893456000000))   # nur seit Beginn des Laufs
+            self.assertIn(" 0 tokens", run_report.master_line(k, 1893456000000))   # only since the start of the run
 
 
 class Master(Base):
@@ -141,7 +141,7 @@ class Master(Base):
         self.program("claude", "echo gestartet\n")
         r = self.cli("master")
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("gibt es noch nicht", r.stderr)
+        self.assertIn("does not exist yet", r.stderr)
 
 
 if __name__ == "__main__":

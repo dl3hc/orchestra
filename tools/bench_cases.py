@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""bench_cases — Aufgabenlader der Mess-Suite (Task t1a).
+"""bench_cases — case loader of the measurement suite.
 
-Lädt die Aufgaben aus `benchmark/cases/<name>/` (Repo) und optional einem
-Zusatz-Ordner mit privaten Aufgaben; liefert je Aufgabe ein dict mit allen Feldern
-aus `case.json` (eingesetzte Standardwerte) plus `ordner` (absoluter Pfad).
+Loads the cases from `benchmark/cases/<name>/` (repo) and optionally from an
+extra folder with private cases; returns per case a dict with all fields from
+`case.json` (defaults applied) plus `folder` (absolute path).
 
-Aufgabenformat (fest, siehe Auftrag): `benchmark/cases/<name>/` mit
-`brief.md`, optional `start_state/`, `case.json`, `check/check.py`
-(Endprüfung: Exit 0 bestanden, 1 nicht bestanden, sonst defekt) und `solution/`.
+Case format (fixed, see brief): `benchmark/cases/<name>/` with `brief.md`,
+optionally `start_state/`, `case.json`, `check/check.py` (final check: exit 0
+passed, 1 failed, otherwise defective) and `solution/`.
 
-Nur Python-Standardbibliothek.
+Python standard library only.
 """
 from __future__ import annotations
 
@@ -31,102 +31,102 @@ GROUPS = ("open", "held-out")
 STATUS_VALUES = ("DONE", "BLOCKED")
 NAME_PATTERN = re.compile(r"^[a-z0-9-]{1,30}$")
 
-# Felder von case.json: Pflicht (muss vorkommen) und optional (haben Standardwerte).
+# Fields of case.json: required (must be present) and optional (have defaults).
 REQUIRED_FIELDS = ("name", "role", "check_command", "time_limit_s", "group")
 OPTIONAL_FIELDS = ("output", "expected_status", "needs_network")
 KNOWN_FIELDS = frozenset(REQUIRED_FIELDS + OPTIONAL_FIELDS)
 
 
 class CaseError(Exception):
-    """Aufgabe nicht lesbar oder ungültig; Meldung nennt Datei und Grund."""
+    """Case unreadable or invalid; message names the file and reason."""
 
 
 def load_cases(extra_dir=None) -> list[dict]:
-    """Alle Aufgaben aus dem Repo, dazu die aus `zusatz` (Ordner mit privaten
-    Aufgaben), nach Name sortiert.
+    """All cases from the repo, plus those from `extra_dir` (folder with private
+    cases), sorted by name.
 
-    Jedes dict enthält alle Felder aus case.json mit eingesetzten
-    Standardwerten (`erwarteter_status`="DONE", `braucht_netz`=false,
-    `ausgabe`=null) und `ordner` (absoluter Path des Aufgabenordners).
+    Each dict contains all fields from case.json with the defaults applied
+    (`expected_status`="DONE", `needs_network`=false, `output`=null) and
+    `folder` (absolute path of the case folder).
 
-    wirft AufgabenFehler (mit Datei und Grund) bei: ungültigem JSON, falschem
-    Typ, unbekanntem Feld, name ungleich Ordnername, doppeltem Namen, fehlender
-    brief.md oder check/check.py, nicht vorhandenem `zusatz`.
+    Raises CaseError (with file and reason) on: invalid JSON, wrong type, unknown
+    field, name not equal to folder name, duplicate name, missing brief.md or
+    check/check.py, missing `extra_dir`.
     """
     roots = [REPO_CASES]
     if extra_dir is not None:
         z = Path(extra_dir)
         if not z.is_dir():
-            raise CaseError(f"{z}: Zusatz-Ordner existiert nicht")
+            raise CaseError(f"{z}: extra folder does not exist")
         roots.append(z)
 
     cases: dict[str, dict] = {}
     for root_dir in roots:
         if not root_dir.is_dir():
-            raise CaseError(f"{root_dir}: Aufgaben-Ordner existiert nicht")
+            raise CaseError(f"{root_dir}: cases folder does not exist")
         for subfolder in sorted(root_dir.iterdir()):
             if not subfolder.is_dir() or subfolder.name.startswith("."):
-                continue          # lose Dateien und z. B. .git eines privaten Aufgaben-Repos
+                continue          # stray files and e.g. .git of a private case repo
             case = _load_single(subfolder)
             age = cases.get(case["name"])
             if age is not None:
                 raise CaseError(
-                    f"{age['folder'] / 'case.json'}: doppelter Name "
-                    f"'{case['name']}' (schon in {Path(age['folder'])})")
+                    f"{age['folder'] / 'case.json'}: duplicate name "
+                    f"'{case['name']}' (already in {Path(age['folder'])})")
             cases[case["name"]] = case
     return [cases[name] for name in sorted(cases)]
 
 
 def _load_single(folder: Path) -> dict:
-    """Ein Aufgaben-Ordner: case.json prüfen und aufbereiten."""
+    """One case folder: validate and normalize case.json."""
     meta = folder / "case.json"
     if not meta.is_file():
-        raise CaseError(f"{meta}: case.json fehlt")
+        raise CaseError(f"{meta}: case.json missing")
     try:
         data = json.loads(meta.read_text(encoding="utf-8"))
     except ValueError as e:
-        raise CaseError(f"{meta}: ungültiges JSON ({e})") from e
+        raise CaseError(f"{meta}: invalid JSON ({e})") from e
     if not isinstance(data, dict):
-        raise CaseError(f"{meta}: oberste Ebene muss ein Objekt sein")
+        raise CaseError(f"{meta}: top level must be an object")
 
     unknown = sorted(set(data) - KNOWN_FIELDS)
     if unknown:
-        raise CaseError(f"{meta}: unbekanntes Feld {', '.join(unknown)}")
+        raise CaseError(f"{meta}: unknown field {', '.join(unknown)}")
     missing_keys = [f for f in REQUIRED_FIELDS if f not in data]
     if missing_keys:
-        raise CaseError(f"{meta}: Pflichtfeld '{missing_keys[0]}' fehlt")
+        raise CaseError(f"{meta}: required field '{missing_keys[0]}' missing")
 
     name = data["name"]
     if not isinstance(name, str) or not NAME_PATTERN.match(name):
         raise CaseError(
-            f"{meta}: 'name' muss a-z0-9- sein, höchstens 30 Zeichen (ist {name!r})")
+            f"{meta}: 'name' must be a-z0-9-, at most 30 characters (is {name!r})")
     if name != folder.name:
-        raise CaseError(f"{meta}: 'name' ist '{name}', aber der Ordner heißt '{folder.name}'")
+        raise CaseError(f"{meta}: 'name' is '{name}', but the folder is named '{folder.name}'")
 
     if not isinstance(data["role"], str) or data["role"] not in ROLES:
-        raise CaseError(f"{meta}: 'rolle' muss eine von {ROLES} sein (ist {data['role']!r})")
+        raise CaseError(f"{meta}: 'role' must be one of {ROLES} (is {data['role']!r})")
     pb = data["check_command"]
     if pb is not None and not isinstance(pb, str):
-        raise CaseError(f"{meta}: 'pruefbefehl' muss String oder null sein (ist {pb!r})")
+        raise CaseError(f"{meta}: 'check_command' must be a string or null (is {pb!r})")
     worker_time = data["time_limit_s"]
     if not isinstance(worker_time, int) or isinstance(worker_time, bool) or worker_time <= 0:
-        raise CaseError(f"{meta}: 'zeitlimit_s' muss eine positive ganze Zahl sein (ist {worker_time!r})")
+        raise CaseError(f"{meta}: 'time_limit_s' must be a positive integer (is {worker_time!r})")
     if data["group"] not in GROUPS:
-        raise CaseError(f"{meta}: 'gruppe' muss eine von {GROUPS} sein (ist {data['group']!r})")
+        raise CaseError(f"{meta}: 'group' must be one of {GROUPS} (is {data['group']!r})")
     if "output" in data and not isinstance(data["output"], str):
-        raise CaseError(f"{meta}: 'ausgabe' muss String sein (ist {data['output']!r})")
+        raise CaseError(f"{meta}: 'output' must be a string (is {data['output']!r})")
     status = data.get("expected_status", "DONE")
     if status not in STATUS_VALUES:
-        raise CaseError(f"{meta}: 'erwarteter_status' muss eine von {STATUS_VALUES} sein (ist {status!r})")
+        raise CaseError(f"{meta}: 'expected_status' must be one of {STATUS_VALUES} (is {status!r})")
     network = data.get("needs_network", False)
     if not isinstance(network, bool):
-        raise CaseError(f"{meta}: 'braucht_netz' muss true/false sein (ist {network!r})")
+        raise CaseError(f"{meta}: 'needs_network' must be true/false (is {network!r})")
 
-    # Endprüfung und Auftrag müssen da sein, sonst ist die Aufgabe unbrauchbar.
+    # Final check and brief must be present, otherwise the case is unusable.
     if not (folder / "brief.md").is_file():
-        raise CaseError(f"{folder / 'brief.md'}: brief.md fehlt")
+        raise CaseError(f"{folder / 'brief.md'}: brief.md missing")
     if not (folder / "check" / "check.py").is_file():
-        raise CaseError(f"{folder / 'check' / 'check.py'}: check/check.py fehlt")
+        raise CaseError(f"{folder / 'check' / 'check.py'}: check/check.py missing")
 
     return {
         "name": name,
@@ -142,22 +142,21 @@ def _load_single(folder: Path) -> dict:
 
 
 def final_check(case: dict, work_folder, time_limit: float = 300) -> tuple:
-    """Verdeckte Endprüfung laufen lassen: (True|False|None, Begruendung).
+    """Run the hidden final check: (True|False|None, reason).
 
-    Startet `check.py <absoluter arbeitsordner>` mit sys.executable;
-    Arbeitsverzeichnis ist ein eigener Temp-Ordner, PYTHONDONTWRITEBYTECODE=1
-    (die Prüfung darf nichts in den Worker-Ordner schreiben).
-    Exit 0 → True, 1 → False; bei Zeitüberschreitung wird die ganze
-    Prozessgruppe beendet und False geliefert. Ein unbehandelter Python-Fehler
-    in check.py endet ebenfalls mit 1, wird aber am Traceback von check.py
-    selbst erkannt und ergibt None (defekte Prüfung); ein Fehler im Worker-Code
-    bleibt False.
+    Starts `check.py <absolute work folder>` with sys.executable; the working
+    directory is its own temp folder, PYTHONDONTWRITEBYTECODE=1 (the check must
+    not write anything into the worker folder). Exit 0 → True, 1 → False; on
+    timeout the whole process group is killed and False is returned. An
+    unhandled Python error in check.py also ends with 1, but is recognized via
+    the traceback from check.py itself and yields None (defective check); an
+    error in the worker code stays False.
     """
     check_file = Path(case["folder"]) / "check" / "check.py"
     if not check_file.is_file():
-        raise CaseError(f"{check_file}: check/check.py fehlt")
+        raise CaseError(f"{check_file}: check/check.py missing")
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-    with tempfile.TemporaryDirectory(prefix="bench-endpruefung-") as cwd:
+    with tempfile.TemporaryDirectory(prefix="bench-final-check-") as cwd:
         proc = subprocess.Popen(
             [sys.executable, str(check_file), str(Path(work_folder).resolve())],
             cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -167,19 +166,19 @@ def final_check(case: dict, work_folder, time_limit: float = 300) -> tuple:
         except subprocess.TimeoutExpired:
             _end_process_group(proc)
             stdout, stderr = proc.communicate()
-            return False, f"Zeitüberschreitung nach {time_limit}s; Prüfung beendet"
+            return False, f"timeout after {time_limit}s; check terminated"
     if proc.returncode == 0:
         return True, _reason(stdout, stderr)
     if proc.returncode == 1:
         if _traceback_from_check(stderr, check_file):
-            return None, f"Prüfung selbst abgestürzt (Exit 1 mit Traceback von {check_file})"
+            return None, f"the check itself crashed (exit 1 with traceback from {check_file})"
         return False, _reason(stdout, stderr)
-    return None, f"Prüfung endete mit Exit-Code {proc.returncode}: {_reason(stdout, stderr)}"
+    return None, f"check ended with exit code {proc.returncode}: {_reason(stdout, stderr)}"
 
 
 def _end_process_group(proc) -> None:
-    """Ganze Prozessgruppe (start_new_session) hart beenden, damit keine
-    Kindprozesse der Prüfung (z. B. unittest-Subprozess) übrig bleiben."""
+    """Kill the whole process group (start_new_session) so that no child
+    processes of the check (e.g. a unittest subprocess) remain."""
     try:
         os.killpg(proc.pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError, OSError):
@@ -191,31 +190,31 @@ def _end_process_group(proc) -> None:
 
 
 def _traceback_from_check(stderr: str, check_file: Path) -> bool:
-    """True, wenn stderr ein unbehandeltes Python-Traceback enthält, das die
-    prüfende Datei selbst nennt — dann ist die Prüfung defekt, nicht der Worker."""
+    """True if stderr contains an unhandled Python traceback naming the checking
+    file itself — then the check is defective, not the worker."""
     return "Traceback (most recent call last)" in stderr and str(check_file) in stderr
 
 
 def _reason(stdout: str, stderr: str) -> str:
-    """Kurze Begründung: letzte nicht leere Zeile von stdout, sonst stderr."""
+    """Short reason: last non-empty line of stdout, else stderr."""
     for text in (stdout, stderr):
         lines = [z for z in text.splitlines() if z.strip()]
         if lines:
             return lines[-1].strip()
-    return "keine Ausgabe der Prüfung"
+    return "no output from the check"
 
 
 def apply_solution(case: dict, work_folder, task: str) -> None:
-    """Lösung über den Worker-Ordner legen (nur für Tests).
+    """Apply the solution onto the worker folder (tests only).
 
-    Kopiert den Inhalt von `solution/` über den Arbeitsordner (überschreibt
-    vorhandene Dateien). Eine Datei `solution/_handoff.md` landet dabei in
-    `.orchestra/<task>/handoff.md` des Arbeitsordners, nicht in dessen Wurzel.
+    Copies the contents of `solution/` onto the work folder (overwrites existing
+    files). A file `solution/_handoff.md` ends up in `.orchestra/<task>/handoff.md`
+    of the work folder, not in its root.
     """
     solution = Path(case["folder"]) / "solution"
     target = Path(work_folder)
     if not solution.is_dir():
-        return                      # Aufgabe ohne Lösung: nichts zu tun
+        return                      # case without solution: nothing to do
     shutil.copytree(solution, target, dirs_exist_ok=True)
     handoff = target / "_handoff.md"
     if handoff.is_file():

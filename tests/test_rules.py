@@ -1,4 +1,4 @@
-"""Regeltexte müssen zu Konfiguration und Hook passen (sonst lernen Worker und Claude-Sitzungen Falsches)."""
+"""Rule texts must match configuration and hook (otherwise workers and Claude sessions learn the wrong thing)."""
 import re
 import sys
 from pathlib import Path

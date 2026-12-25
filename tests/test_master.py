@@ -1,4 +1,4 @@
-"""Tests für den schlanken Master (tools/run_master.py), den Memory-Hook und dessen Einbau."""
+"""Tests for the lean master (tools/run_master.py), the memory hook and its wiring."""
 import json
 import subprocess
 import sys
@@ -29,7 +29,7 @@ def work(n, text="x"):
     return [r for i in range(n) for r in use("Bash", i, text)]
 
 
-ANSWER = [{"type": "assistant", "message": {"content": [{"type": "text", "text": "Ursache gefunden: Reihenfolge im set."}]}}]
+ANSWER = [{"type": "assistant", "message": {"content": [{"type": "text", "text": "Cause found: order in the set."}]}}]
 
 
 def test_stop_asks_first_only_with_lot_of_work(tmp_path):
@@ -56,8 +56,8 @@ def test_report_from_orchestra_run_replaces_the_reminder(tmp_path):
     assert hook.NOTE in run_report.MEMORY_NOTE
     note = use("Bash", 98, "ORCHESTRA_DONE t1\n" + run_report.MEMORY_NOTE)
     assert run_hook(tmp_path, "Stop", work(6) + note + work(6)) is None
-    assert run_hook(tmp_path, "UserPromptSubmit", work(6) + note)          # bleibt offen, geht nicht verloren
-    new = [{"type": "user", "message": {"content": "nächster Auftrag"}}]
+    assert run_hook(tmp_path, "UserPromptSubmit", work(6) + note)          # stays open, not lost
+    new = [{"type": "user", "message": {"content": "next brief"}}]
     assert run_hook(tmp_path, "Stop", work(6) + note + new + work(6))["decision"] == "block"
 
 
@@ -74,7 +74,7 @@ def test_open_items_survive_session_end(tmp_path):
     assert not (tmp_path / "open").exists()
     run_hook(tmp_path, "SessionEnd", work(4) + ANSWER)
     (f,) = (tmp_path / "open").glob("*.md")
-    assert "Reihenfolge im set" in f.read_text()
+    assert "order in the set" in f.read_text()
     assert str(f) in run_hook(tmp_path, "SessionStart", [])["hookSpecificOutput"]["additionalContext"]
 
 

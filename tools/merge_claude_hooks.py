@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Fügt die Memory-Hooks aus config/claude/memory-hooks.json in ~/.claude/settings.json ein.
+"""Inserts the memory hooks from config/claude/memory-hooks.json into ~/.claude/settings.json.
 
-Idempotent: Vorher eingefügte Hooks (Marke "# orchestra-memory") werden ersetzt, alle anderen
-Einstellungen und Hooks bleiben unverändert. Aufruf: merge_claude_hooks.py <hooks.json> <settings.json> <memory-url>
+Idempotent: previously inserted hooks (marker "# orchestra-memory") are replaced, all other
+settings and hooks stay unchanged. Usage: merge_claude_hooks.py <hooks.json> <settings.json> <memory-url>
 """
 import json, os, shutil, sys, time
 
@@ -15,7 +15,7 @@ if os.path.exists(dst):
     shutil.copy2(dst, f"{dst}.bak-{time.strftime('%Y%m%d%H%M%S')}")
 
 hooks = settings.setdefault("hooks", {})
-for event in list(hooks):  # alte eigene Hooks entfernen
+for event in list(hooks):  # remove old own hooks
     groups = []
     for g in hooks[event]:
         g["hooks"] = [h for h in g.get("hooks", []) if MARK not in h.get("command", "")]
@@ -29,4 +29,4 @@ os.makedirs(os.path.dirname(dst), exist_ok=True)
 with open(dst, "w", encoding="utf-8") as f:
     json.dump(settings, f, indent=2, ensure_ascii=False)
     f.write("\n")
-print(f"  Memory-Hooks in {dst} eingetragen ({', '.join(ours)})")
+print(f"  Memory hooks written into {dst} ({', '.join(ours)})")

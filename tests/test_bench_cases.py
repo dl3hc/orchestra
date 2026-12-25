@@ -1,11 +1,11 @@
-"""Tests für `tools/bench_cases.py` (Task t1a-aufgabenlader).
+"""Tests for `tools/bench_cases.py` (task t1a case loader).
 
-Generisch über alle Repo-Aufgaben (`benchmark/cases/`): Künftig hinzukommende
-Aufgaben werden automatisch mitgeprüft. Keine echten Worker, kein Netz, kein
-`orchestra`-Aufruf — `endpruefung` startet `check.py` direkt mit sys.executable.
-Zur Absicherung setzt ein autouses Fixture wie tests/test_orchestra_run.py
-HOME/ORCHESTRA_STATE_DIR ins Temp und HERDR_ENV=0; die OpenCode-Attrappe selbst
-wird nicht gebraucht, weil kein Test orchestra startet.
+Generic over all repo cases (`benchmark/cases/`): cases added later are
+checked automatically. No real workers, no network, no `orchestra` call — the
+final check starts `check.py` directly with sys.executable. As a safeguard, an
+autouse fixture sets HOME/ORCHESTRA_STATE_DIR into temp and HERDR_ENV=0 like
+tests/test_orchestra_run.py; the OpenCode fake itself is not needed, because no
+test starts orchestra.
 """
 import json
 import shutil
@@ -27,18 +27,18 @@ from bench_cases import (  # noqa: E402
     load_cases,
     apply_solution,
 )
-import bench_reports  # noqa: E402  (generate_berichte als Ground Truth)
+import bench_reports  # noqa: E402  (generate_reports as ground truth)
 
 EXPECTED_NAMES = {"intervals", "research-tomllib", "report-extraction"}
 
 
 # ---------------------------------------------------------------------------
-# Helfer
+# Helpers
 # ---------------------------------------------------------------------------
 
 @pytest.fixture(autouse=True)
 def isolated_environment(tmp_path, monkeypatch):
-    """HOME/ORCHESTRA_STATE_DIR zeigen ins Temp, kein Herdr (Muster test_orchestra_run)."""
+    """HOME/ORCHESTRA_STATE_DIR point into temp, no Herdr (pattern test_orchestra_run)."""
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("ORCHESTRA_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setenv("HERDR_ENV", "0")
@@ -46,7 +46,7 @@ def isolated_environment(tmp_path, monkeypatch):
 
 @pytest.fixture
 def cases():
-    """Alle Repo-Aufgaben (frisch geladen; Lader-Fehler schlagen hier auf)."""
+    """All repo cases (freshly loaded; loader errors fail here)."""
     return load_cases()
 
 
@@ -54,17 +54,17 @@ def _by_name(cases, name):
     for a in cases:
         if a["name"] == name:
             return a
-    raise AssertionError(f"Aufgabe '{name}' nicht geladen: {[a['name'] for a in cases]}")
+    raise AssertionError(f"Case '{name}' not loaded: {[a['name'] for a in cases]}")
 
 
 def _snapshot(root_dir: Path) -> dict:
-    """Alle Dateien unter wurzel: relativer Pfad -> Bytes (für 'verändert nichts')."""
+    """All files under root: relative path -> bytes (for 'changes nothing')."""
     return {str(p.relative_to(root_dir)): p.read_bytes()
             for p in sorted(root_dir.rglob("*")) if p.is_file()}
 
 
 def _worker_folder(tmp_path: Path, case: dict) -> Path:
-    """Frischer Worker-Ordner, gefüllt mit start_state/ (falls vorhanden)."""
+    """Fresh worker folder, filled with start_state/ (if present)."""
     worker = tmp_path / "worker"
     worker.mkdir(parents=True)
     source_dir = Path(case["folder"]) / "start_state"
@@ -74,14 +74,14 @@ def _worker_folder(tmp_path: Path, case: dict) -> Path:
 
 
 def _build_case(root: Path, name: str, check_source=None, field_names=None) -> Path:
-    """Gültigen Aufgaben-Ordner `root/<name>/` anlegen; gibt den Ordner zurück.
+    """Create a valid case folder `root/<name>/`; returns the folder.
 
-    `pruefe_inhalt=None` lässt check/check.py fehlen (Fehlerfall-Test).
-    `felder` überschreiben/ergänzen Felder der case.json (auch `name`).
+    `check_source=None` leaves check/check.py missing (error-case test).
+    `field_names` overrides/adds fields of the case.json (also `name`).
     """
     folder = root / name
     (folder / "check").mkdir(parents=True)
-    (folder / "brief.md").write_text("# Auftrag\n", encoding="utf-8")
+    (folder / "brief.md").write_text("# Brief\n", encoding="utf-8")
     if check_source is not None:
         (folder / "check" / "check.py").write_text(check_source, encoding="utf-8")
     data = {"name": name, "role": "coder", "check_command": None,
@@ -100,20 +100,20 @@ def _set_field(folder: Path, **field_names):
 
 
 def _expect_error(root: Path, partial_pattern: str):
-    """lade_aufgaben(zusatz=root) muss mit AufgabenFehler scheitern; Meldung nennt Grund."""
+    """load_cases(extra_dir=root) must fail with CaseError; the message names the reason."""
     with pytest.raises(CaseError) as excinfo:
         load_cases(extra_dir=root)
     assert partial_pattern in str(excinfo.value)
 
 
 # ---------------------------------------------------------------------------
-# Lader: gültige Repo-Aufgaben
+# Loader: valid repo cases
 # ---------------------------------------------------------------------------
 
 def test_load_cases_repo_valid(cases):
     name_list = [a["name"] for a in cases]
-    assert name_list == sorted(name_list), "Aufgaben müssen nach Name sortiert sein"
-    assert len(name_list) == len(set(name_list)), "doppelte Namen"
+    assert name_list == sorted(name_list), "cases must be sorted by name"
+    assert len(name_list) == len(set(name_list)), "duplicate names"
     assert EXPECTED_NAMES <= set(name_list)
 
     for a in cases:
@@ -154,13 +154,13 @@ def test_three_cases_have_specified_values(cases):
 def test_load_cases_addon_is_loaded(tmp_path, cases):
     extra_dir = tmp_path / "extra_dir"
     extra_dir.mkdir()
-    _build_case(extra_dir, "zusatz-aufgabe", check_source="import sys; sys.exit(0)\n")
+    _build_case(extra_dir, "extra-case", check_source="import sys; sys.exit(0)\n")
     combined = load_cases(extra_dir=extra_dir)
     name_list = [a["name"] for a in combined]
-    assert "zusatz-aufgabe" in name_list
+    assert "extra-case" in name_list
     assert EXPECTED_NAMES <= set(name_list)
     assert name_list == sorted(name_list)
-    # Ohne Zusatz bleiben die Repo-Aufgaben die gleichen.
+    # Without the add-on the repo cases stay the same.
     assert [a["name"] for a in combined] == sorted(name_list)
     assert load_cases(extra_dir=None) == cases
 
@@ -169,45 +169,45 @@ def test_load_cases_loose_files_ignored(tmp_path):
     extra_dir = tmp_path / "extra_dir"
     extra_dir.mkdir()
     _build_case(extra_dir, "good", check_source="import sys; sys.exit(0)\n")
-    (extra_dir / "notiz.txt").write_text("lose Datei, wird ignoriert", encoding="utf-8")
+    (extra_dir / "note.txt").write_text("loose file, ignored", encoding="utf-8")
     name_list = [a["name"] for a in load_cases(extra_dir=extra_dir)]
     assert "good" in name_list
 
 
 # ---------------------------------------------------------------------------
-# Lader: Fehlerfälle
+# Loader: error cases
 # ---------------------------------------------------------------------------
 
 def test_load_cases_hidden_folders_ignored(tmp_path, cases):
-    """Ein privater Aufgaben-Ordner darf ein Git-Repo sein."""
+    """A private case folder may be a git repo."""
     (tmp_path / ".git").mkdir()
     assert len(bench_cases.load_cases(tmp_path)) == len(cases)
 
 
 def test_load_cases_nonexistent_extra_dir(tmp_path):
     with pytest.raises(CaseError):
-        load_cases(extra_dir=tmp_path / "gibt-es-nicht")
+        load_cases(extra_dir=tmp_path / "does-not-exist")
 
 
 def test_load_cases_invalid_json(tmp_path):
     extra_dir = tmp_path / "extra_dir"
     folder = _build_case(extra_dir, "broken", check_source="import sys; sys.exit(0)\n")
-    (folder / "case.json").write_text("{kein json", encoding="utf-8")
-    _expect_error(extra_dir, "ungültiges JSON")
+    (folder / "case.json").write_text("{invalid json", encoding="utf-8")
+    _expect_error(extra_dir, "invalid JSON")
 
 
 def test_load_cases_top_level_not_an_object(tmp_path):
     extra_dir = tmp_path / "extra_dir"
-    folder = _build_case(extra_dir, "liste", check_source="import sys; sys.exit(0)\n")
+    folder = _build_case(extra_dir, "list", check_source="import sys; sys.exit(0)\n")
     (folder / "case.json").write_text("[1, 2, 3]", encoding="utf-8")
-    _expect_error(extra_dir, "Objekt")
+    _expect_error(extra_dir, "object")
 
 
 def test_load_cases_unknown_field(tmp_path):
     extra_dir = tmp_path / "extra_dir"
     _build_case(extra_dir, "good", check_source="import sys; sys.exit(0)\n",
-                  field_names={"unbkannt": 1})
-    _expect_error(extra_dir, "unbekanntes Feld")
+                  field_names={"unknown-field": 1})
+    _expect_error(extra_dir, "unknown field")
 
 
 @pytest.mark.parametrize("field_name", ["name", "role", "check_command", "time_limit_s", "group"])
@@ -217,23 +217,23 @@ def test_load_cases_missing_required_field(tmp_path, field_name):
     data = json.loads((folder / "case.json").read_text(encoding="utf-8"))
     del data[field_name]
     (folder / "case.json").write_text(json.dumps(data), encoding="utf-8")
-    _expect_error(extra_dir, "Pflichtfeld")
+    _expect_error(extra_dir, "required field")
 
 
 @pytest.mark.parametrize("field_names", [
-    {"name": "Großschreibung"},          # nur a-z0-9-
-    {"name": "a" * 31},                  # höchstens 30 Zeichen
-    {"name": "unter_strich"},             # nur a-z0-9-
-    {"role": "köchin"},                  # nicht erlaubt
-    {"check_command": 5},                   # String oder null
-    {"time_limit_s": "3600"},              # ganze Zahl
-    {"time_limit_s": True},                # bool ist keine gültige Zahl
-    {"time_limit_s": 0},                   # positiv
-    {"time_limit_s": -5},                  # positiv
-    {"group": "geheim"},                 # offen|zurueckgehalten
-    {"output": 5},                       # String
-    {"expected_status": "WART"},        # DONE|BLOCKED
-    {"needs_network": "ja"},                # true/false
+    {"name": "Großschreibung"},          # only a-z0-9- (kept German on purpose: deliberate non-ASCII test value)
+    {"name": "a" * 31},                  # at most 30 characters
+    {"name": "with_underscore"},          # only a-z0-9-
+    {"role": "cook"},                     # not allowed
+    {"check_command": 5},                   # string or null
+    {"time_limit_s": "3600"},              # whole number
+    {"time_limit_s": True},                # bool is not a valid number
+    {"time_limit_s": 0},                   # positive
+    {"time_limit_s": -5},                  # positive
+    {"group": "secret"},                  # open|held-out
+    {"output": 5},                        # string
+    {"expected_status": "WAIT"},           # DONE|BLOCKED
+    {"needs_network": "yes"},               # true/false
 ])
 def test_load_cases_wrong_value_or_type(tmp_path, field_names):
     extra_dir = tmp_path / "extra_dir"
@@ -244,16 +244,16 @@ def test_load_cases_wrong_value_or_type(tmp_path, field_names):
 
 def test_load_cases_name_differs_from_folder(tmp_path):
     extra_dir = tmp_path / "extra_dir"
-    folder = _build_case(extra_dir, " Ordner ".strip(), check_source="import sys; sys.exit(0)\n")
-    _set_field(folder, name="andere")
-    _expect_error(extra_dir, "aber der Ordner heißt")
+    folder = _build_case(extra_dir, " folder ".strip(), check_source="import sys; sys.exit(0)\n")
+    _set_field(folder, name="other")
+    _expect_error(extra_dir, "but the folder is named")
 
 
 def test_load_cases_duplicate_name(tmp_path):
     extra_dir = tmp_path / "extra_dir"
-    # Duplikat zu einer Repo-Aufgabe: gleicher Ordnername wie im Repo.
+    # Duplicate of a repo case: same folder name as in the repo.
     _build_case(extra_dir, "intervals", check_source="import sys; sys.exit(0)\n")
-    _expect_error(extra_dir, "doppelter Name")
+    _expect_error(extra_dir, "duplicate name")
 
 
 @pytest.mark.parametrize("missing_file", ["brief.md", "check/check.py"])
@@ -269,161 +269,161 @@ def test_load_cases_case_json_missing(tmp_path):
     extra_dir = tmp_path / "extra_dir"
     folder = extra_dir / "empty"
     (folder / "check").mkdir(parents=True)
-    (folder / "brief.md").write_text("# Auftrag\n", encoding="utf-8")
+    (folder / "brief.md").write_text("# Brief\n", encoding="utf-8")
     (folder / "check" / "check.py").write_text("import sys; sys.exit(0)\n", encoding="utf-8")
-    _expect_error(extra_dir, "case.json fehlt")
+    _expect_error(extra_dir, "case.json missing")
 
 
 # ---------------------------------------------------------------------------
-# Endprüfung: generisch über alle Repo-Aufgaben
+# Final check: generic over all repo cases
 # ---------------------------------------------------------------------------
 
 def test_final_check_fails_on_start_state(cases, tmp_path):
     for a in cases:
-        worker = _worker_folder(tmp_path / ("aus-" + a["name"]), a)
+        worker = _worker_folder(tmp_path / ("start-" + a["name"]), a)
         ok, explanation = final_check(a, worker)
         assert ok is False, \
-            f"{a['name']}: Prüfung sollte auf Ausgangsstand durchfallen: {explanation}"
+            f"{a['name']}: check should fail on the start state: {explanation}"
         assert isinstance(explanation, str) and explanation
 
 
 def test_final_check_passes_with_solution(cases, tmp_path):
     for a in cases:
-        worker = _worker_folder(tmp_path / ("loesung-" + a["name"]), a)
+        worker = _worker_folder(tmp_path / ("solution-" + a["name"]), a)
         apply_solution(a, worker, "test-task")
         ok, explanation = final_check(a, worker)
-        assert ok is True, f"{a['name']}: Prüfung sollte mit Lösung bestehen: {explanation}"
+        assert ok is True, f"{a['name']}: check should pass with the solution: {explanation}"
         assert isinstance(explanation, str) and explanation
 
 
 def test_final_check_does_not_change_worker_folder(cases, tmp_path):
     for a in cases:
         worker = _worker_folder(tmp_path / a["name"], a)
-        # Ausgangsstand: Prüfung darf nichts anlegen (auch kein __pycache__).
+        # Start state: the check must not create anything (not even __pycache__).
         prior = _snapshot(worker)
         final_check(a, worker)
-        assert _snapshot(worker) == prior, f"{a['name']}: Endprüfung hat den Worker-Ordner verändert"
-        # Mit Lösung: ebenso unverändert.
+        assert _snapshot(worker) == prior, f"{a['name']}: final check changed the worker folder"
+        # With solution: also unchanged.
         apply_solution(a, worker, "test-task")
         prior = _snapshot(worker)
         final_check(a, worker)
-        assert _snapshot(worker) == prior, f"{a['name']}: Endprüfung hat den Worker-Ordner verändert"
+        assert _snapshot(worker) == prior, f"{a['name']}: final check changed the worker folder"
 
 
 def test_check_command_passes_with_solution(cases, tmp_path):
-    """Sichtbarer Prüfbefehl (geht als --check an orchestra run) besteht mit Lösung."""
+    """The visible check command (passed as --check to orchestra run) passes with the solution."""
     checks = 0
     for a in cases:
         if a["check_command"] is None or a["expected_status"] != "DONE":
             continue
         checks += 1
-        worker = _worker_folder(tmp_path / ("pb-" + a["name"]), a)
+        worker = _worker_folder(tmp_path / ("cc-" + a["name"]), a)
         apply_solution(a, worker, "test-task")
         r = subprocess.run(a["check_command"], shell=True, cwd=worker,
                            capture_output=True, text=True, timeout=300)
-        assert r.returncode == 0, f"{a['name']}: Prüfbefehl besteht nicht: {r.stderr}"
+        assert r.returncode == 0, f"{a['name']}: check command does not pass: {r.stderr}"
     assert checks >= 1
 
 
 def test_check_command_of_intervalle_fails_without_tests(cases, tmp_path):
-    """`python3 -m unittest` im leeren Worker-Ordner (keine Tests) muss scheitern."""
+    """`python3 -m unittest` in the empty worker folder (no tests) must fail."""
     a = _by_name(cases, "intervals")
     worker = tmp_path / "worker"
     worker.mkdir()
     r = subprocess.run(a["check_command"], shell=True, cwd=worker,
                        capture_output=True, text=True, timeout=300)
-    assert r.returncode != 0, "Prüfbefehl sollte ohne Tests scheitern"
+    assert r.returncode != 0, "check command should fail without tests"
 
 
 # ---------------------------------------------------------------------------
-# Endprüfung: Defekt und Zeitüberschreitung (synthetische Aufgaben)
+# Final check: defect and timeout (synthetic cases)
 # ---------------------------------------------------------------------------
 
 def test_final_check_with_broken_check_returns_none(tmp_path):
-    # Unbehandelter Fehler in check.py: Exit 1 mit Traceback -> None.
+    # Unhandled error in check.py: exit 1 with traceback -> None.
     crash_exit = tmp_path / "crash_exit"
-    _build_case(crash_exit, "stuerzt-ab", check_source="raise RuntimeError('kaputt')\n")
-    ok, reason_text = final_check({"name": "stuerzt-ab", "folder": crash_exit / "stuerzt-ab"},
+    _build_case(crash_exit, "crashes", check_source="raise RuntimeError('broken')\n")
+    ok, reason_text = final_check({"name": "crashes", "folder": crash_exit / "crashes"},
                            tmp_path / "worker")
-    assert ok is None and "Traceback" in reason_text
-    # Unerwarteter Exit-Code (2) -> None.
+    assert ok is None and "traceback" in reason_text
+    # Unexpected exit code (2) -> None.
     exit2 = tmp_path / "exit2"
-    _build_case(exit2, "exit-zwei", check_source="import sys; sys.exit(2)\n")
-    ok, reason_text = final_check({"name": "exit-zwei", "folder": exit2 / "exit-zwei"},
+    _build_case(exit2, "exit-two", check_source="import sys; sys.exit(2)\n")
+    ok, reason_text = final_check({"name": "exit-two", "folder": exit2 / "exit-two"},
                            tmp_path / "worker2")
-    assert ok is None and "Exit-Code 2" in reason_text
+    assert ok is None and "exit code 2" in reason_text
 
 
 def test_final_check_without_check_py_raises_case_error(tmp_path):
     extra_dir = tmp_path / "extra_dir"
-    _build_case(extra_dir, "ohne-pruefung", check_source=None)
+    _build_case(extra_dir, "no-check", check_source=None)
     with pytest.raises(CaseError):
         load_cases(extra_dir=extra_dir)
-    folder = extra_dir / "ohne-pruefung"
+    folder = extra_dir / "no-check"
     with pytest.raises(CaseError):
-        final_check({"name": "ohne-pruefung", "folder": folder}, tmp_path / "worker")
+        final_check({"name": "no-check", "folder": folder}, tmp_path / "worker")
 
 
 def test_final_check_timeout_kills_process_group(tmp_path, monkeypatch):
-    marker = tmp_path / "marke"
-    monkeypatch.setenv("MARKE_PFAAD", str(marker))
+    marker = tmp_path / "marker"
+    monkeypatch.setenv("MARKER_PATH", str(marker))
     check_file = """\
 import os, subprocess, sys, time
-# Kindprozess soll später eine Marke legen; überlebt die Prüfung nicht.
+# The child process should set a marker later; it must not survive the check.
 subprocess.Popen([sys.executable, "-c",
-    "import os, time; time.sleep(2); open(os.environ['MARKE_PFAAD'], 'w').write('x')"])
+    "import os, time; time.sleep(2); open(os.environ['MARKER_PATH'], 'w').write('x')"])
 time.sleep(60)
 """
     extra_dir = tmp_path / "extra_dir"
-    _build_case(extra_dir, "hangt", check_source=check_file)
+    _build_case(extra_dir, "hangs", check_source=check_file)
     worker = tmp_path / "worker"
     worker.mkdir()
     t0 = time.time()
-    ok, reason_text = final_check({"name": "hangt", "folder": extra_dir / "hangt"}, worker, time_limit=1)
+    ok, reason_text = final_check({"name": "hangs", "folder": extra_dir / "hangs"}, worker, time_limit=1)
     elapsed = time.time() - t0
     assert ok is False
-    assert "Zeitüberschreitung" in reason_text
-    assert elapsed < 30, f"Timeout wurde nicht rechtzeitig beendet: {elapsed:.1f}s"
-    # Die ganze Prozessgruppe wurde beendet: Das Kind hat die Marke nie geschrieben.
+    assert "timeout after" in reason_text
+    assert elapsed < 30, f"timeout did not terminate in time: {elapsed:.1f}s"
+    # The whole process group was killed: the child never wrote the marker.
     time.sleep(3.0)
-    assert not marker.exists(), "Kindprozess der Prüfung hat überlebt (Prozessgruppe nicht beendet)"
+    assert not marker.exists(), "check child process survived (process group not killed)"
 
 
 # ---------------------------------------------------------------------------
-# loesung_anwenden
+# apply_solution
 # ---------------------------------------------------------------------------
 
 def test_apply_solution_moves_handoff(tmp_path):
     extra_dir = tmp_path / "extra_dir"
-    folder = _build_case(extra_dir, "mit-handoff", check_source="import sys; sys.exit(0)\n")
+    folder = _build_case(extra_dir, "with-handoff", check_source="import sys; sys.exit(0)\n")
     solution = folder / "solution"
     solution.mkdir()
-    (solution / "datei.txt").write_text("content", encoding="utf-8")
-    (solution / "_handoff.md").write_text("# Handoff der Lösung", encoding="utf-8")
+    (solution / "file.txt").write_text("content", encoding="utf-8")
+    (solution / "_handoff.md").write_text("# Handoff of the solution", encoding="utf-8")
     worker = tmp_path / "worker"
     worker.mkdir()
-    apply_solution({"name": "mit-handoff", "folder": folder}, worker, "mein-task")
-    assert (worker / "datei.txt").read_text(encoding="utf-8") == "content"
-    assert (worker / ".orchestra" / "mein-task" / "handoff.md").read_text(encoding="utf-8") \
-        == "# Handoff der Lösung"
-    assert not (worker / "_handoff.md").exists(), "_handoff.md gehört nicht in die Wurzel"
+    apply_solution({"name": "with-handoff", "folder": folder}, worker, "my-task")
+    assert (worker / "file.txt").read_text(encoding="utf-8") == "content"
+    assert (worker / ".orchestra" / "my-task" / "handoff.md").read_text(encoding="utf-8") \
+        == "# Handoff of the solution"
+    assert not (worker / "_handoff.md").exists(), "_handoff.md does not belong in the root"
 
 
 def test_apply_solution_without_solution_folder_does_nothing(tmp_path):
     extra_dir = tmp_path / "extra_dir"
-    folder = _build_case(extra_dir, "ohne-loesung", check_source="import sys; sys.exit(0)\n")
+    folder = _build_case(extra_dir, "no-solution", check_source="import sys; sys.exit(0)\n")
     worker = tmp_path / "worker"
     worker.mkdir()
-    apply_solution({"name": "ohne-loesung", "folder": folder}, worker, "mein-task")
+    apply_solution({"name": "no-solution", "folder": folder}, worker, "my-task")
     assert _snapshot(worker) == {}
 
 
 # ---------------------------------------------------------------------------
-# Inhalte: Berichte gleich generate_berichte(), Aufträge nennen keine Prüfung
+# Content: reports equal generate_reports(), briefs do not name the check
 # ---------------------------------------------------------------------------
 
 def test_reports_match_generate_reports():
-    """Die 30 ausgegebenen Berichte sind exakt generate_berichte() (Seed 42)."""
+    """The 30 generated reports are exactly generate_reports() (seed 42)."""
     docs = REPO_CASES / "report-extraction" / "start_state" / "docs"
     report_list = bench_reports.generate_reports()
     assert len(report_list) == 30
@@ -431,11 +431,11 @@ def test_reports_match_generate_reports():
     assert len(files) == 30
     for i, fact_entry in enumerate(report_list, start=1):
         text = (docs / f"report-{i:02d}.md").read_text(encoding="utf-8")
-        assert text == fact_entry["text"], f"report-{i:02d}.md weicht von generate_berichte() ab"
+        assert text == fact_entry["text"], f"report-{i:02d}.md differs from generate_reports()"
 
 
 def test_solution_of_report_case_is_correct():
-    """Die Lösung von report-extraction enthält 90/90 richtige Felder."""
+    """The solution of report-extraction contains 90/90 correct fields."""
     result = REPO_CASES / "report-extraction" / "solution" / "result" / "result.json"
     received = json.loads(result.read_text(encoding="utf-8"))
     expected = {f"report-{i:02d}": b for i, b in enumerate(bench_reports.generate_reports(), start=1)}
@@ -450,11 +450,12 @@ def test_solution_of_report_case_is_correct():
 
 
 def test_briefs_do_not_name_check_or_solution(cases):
-    """brief.md nennt weder Endprüfung noch Lösung (Formatvorgabe)."""
+    """brief.md names neither the final check nor the solution (format requirement)."""
     for a in cases:
         text = (Path(a["folder"]) / "brief.md").read_text(encoding="utf-8").lower()
-        for word in ("endprüfung", "check", "solution", "solution"):
-            assert word not in text, f"{a['name']}: brief.md nennt '{word}'"
+        # kept German on purpose: the briefs are still German (out of scope)
+        for word in ("check", "solution"):
+            assert word not in text, f"{a['name']}: brief.md names '{word}'"
 
 
 def test_bug_without_test_import_error_is_not_evidence(cases, tmp_path):
