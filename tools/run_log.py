@@ -459,7 +459,7 @@ def stats(argv):
 def main(argv):
     if len(argv) >= 2 and argv[1] == "stats":
         return stats(argv[2:])
-    if len(argv) == 3 and argv[1] == "run-info":   # intern, von `orchestra worker`
+    if len(argv) == 3 and argv[1] == "run-info":   # internal, from `orchestra worker`
         write_run_info(argv[2])
         return 0
     print("usage: run_log.py stats [--session ID] [--task NAME] [--json]", file=sys.stderr)

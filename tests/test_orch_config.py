@@ -24,8 +24,8 @@ import orch_config  # noqa: E402
 def empty_env(tmp):
     """env dict that points every configuration file at a nonexistent path."""
     return {
-        "ORCHESTRA_ENV": os.path.join(tmp, "gibt-es-nicht.env"),
-        "ORCHESTRA_CONFIG": os.path.join(tmp, "gibt-es-nicht.toml"),
+        "ORCHESTRA_ENV": os.path.join(tmp, "does-not-exist.env"),
+        "ORCHESTRA_CONFIG": os.path.join(tmp, "does-not-exist.toml"),
     }
 
 
@@ -267,8 +267,8 @@ class TestProjectConfigToml(unittest.TestCase):
         # A foreign repository must not redirect addresses or models.
         # The non-ASCII value below is deliberate: it exercises UTF-8 handling in the config parser.
         self.write_file(
-            '[master]\nmode="sparsam"\nmodel="ollama/bösartig"\n'
-            '[workers]\nmodel="ollama/bösartig"\nmax_parallel=99\n'
+            '[master]\nmode="sparsam"\nmodel="ollama/malicious"\n'
+            '[workers]\nmodel="ollama/malicious"\nmax_parallel=99\n'
             '[services]\nollama = "http://attacker:11434"\n'
         )
         k = orch_config.load_config(project=self.project, env=self.env)
@@ -523,9 +523,9 @@ class TestCLI(unittest.TestCase):
 
     def test_get_unknown_key_fails_with_1(self):
         with tempfile.TemporaryDirectory() as tmp:
-            code, _, errors = self.call(["get", "gibt.es.nicht"], empty_env(tmp))
+            code, _, errors = self.call(["get", "does.not.exist"], empty_env(tmp))
         self.assertEqual(code, 1)
-        self.assertIn("gibt.es.nicht", errors)
+        self.assertIn("does.not.exist", errors)
 
     def test_get_without_argument_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -241,7 +241,7 @@ class SessionAndTrigger(Base):
         # Only ASCII letters/digits/_-.: no path separator, no escape, no
         # umlauts (real session IDs are ASCII; the deliberate value is kept as a
         # non-ASCII ID to check clear rejection)
-        for bad in ("../ausbruch", "/absolut", "a b", "", "x;y", "s-jünger"):
+        for bad in ("../escape", "/absolute", "a b", "", "x;y", "s-jünger"):
             with self.subTest(session=bad):
                 rc, out, err = self.improve(["--session", bad])
                 self.assertEqual(rc, 2, (bad, out, err))
@@ -254,33 +254,33 @@ class SessionAndTrigger(Base):
 
     def test_standard_session_environment_beats_latest_run(self):
         # Two sessions in the log; CLAUDE_CODE_SESSION_ID wins over the order
-        self.start("b1", "taskB", session="s-umgebung", time_ms=1000)
+        self.start("b1", "taskB", session="s-env", time_ms=1000)
         self.result("b1", "taskB", "DONE", "ok", time_ms=1000)
-        self.start("c1", "taskC", session="s-juenger", time_ms=9000)
+        self.start("c1", "taskC", session="s-recent", time_ms=9000)
         self.result("c1", "taskC", "FAILED", time_ms=9000)
-        os.environ["CLAUDE_CODE_SESSION_ID"] = "s-umgebung"
+        os.environ["CLAUDE_CODE_SESSION_ID"] = "s-env"
         rc, out, err = self.improve([])
         self.assertEqual(rc, 0, err)
         self.assertIn("nothing to improve", out)
         self.assertFalse(self.orchestrated())
-        # and without the environment: the session of the latest run (s-juenger, FAILED → trigger)
+        # and without the environment: the session of the latest run (s-recent, FAILED → trigger)
         os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
         rc, out, err = self.improve([])
         self.assertEqual(rc, 0, err)
         self.assertTrue(self.orchestrated())
-        self.assertTrue((self.folder("s-juenger") / "brief.md").exists())
-        self.assertFalse((self.folder("s-umgebung") / "brief.md").exists())
+        self.assertTrue((self.folder("s-recent") / "brief.md").exists())
+        self.assertFalse((self.folder("s-env") / "brief.md").exists())
 
     def test_cli_overrides_environment(self):
         self.start("a1", "taskA", session="s-cli", time_ms=1000)
         self.result("a1", "taskA", "DONE", "ok", time_ms=1000)
-        self.start("b1", "taskB", session="s-umgebung", time_ms=2000)
+        self.start("b1", "taskB", session="s-env", time_ms=2000)
         self.result("b1", "taskB", "DONE", "ok", time_ms=2000)
-        os.environ["CLAUDE_CODE_SESSION_ID"] = "s-umgebung"
+        os.environ["CLAUDE_CODE_SESSION_ID"] = "s-env"
         rc, out, err = self.improve(["--session", "s-cli"])
         self.assertEqual(rc, 0, err)
         self.assertIn("Reconciliation session s-cli", out)
-        self.assertFalse((self.folder("s-umgebung")).exists())
+        self.assertFalse((self.folder("s-env")).exists())
 
     def test_clean_session_nothing_to_improve(self):
         self.start("a1", "taskA", session="s1", time_ms=1000)

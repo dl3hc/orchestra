@@ -456,7 +456,7 @@ class TestQuestionsInTerminal(SetupTestCase):
     def test_invalid_address_input_falls_back_to_suggestion(self):
         self.set_is_tty(True)
         # The answer below is deliberately German (non-ASCII) invalid input, kept on purpose.
-        stub = self.set_input(["kein-http", None, None, None, None])
+        stub = self.set_input(["not-http", None, None, None, None])
         rc, out, err = self.executed([])
         self.assertEqual(rc, 0)
         self.assertIn("is not a valid address", err)

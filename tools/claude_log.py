@@ -7,8 +7,8 @@ from pathlib import Path
 
 
 def claude_log_stats(path: Path, start_ms: int, end_ms: int) -> dict:
-    """Claude-Protokoll: Zeilen mit type==assistant und message.usage, je message.id
-    nur einmal (letzte Zeile gewinnt), Zeitraum start..end (inklusiv)."""
+    """Claude log: lines with type==assistant and message.usage, each message.id
+    only once (the last line wins), period start..end (inclusive)."""
     best: dict[str, dict] = {}
     with open(path, encoding="utf-8", errors="replace") as fh:
         for line in fh:
@@ -18,7 +18,7 @@ def claude_log_stats(path: Path, start_ms: int, end_ms: int) -> dict:
             try:
                 obj = json.loads(line)
             except ValueError:
-                continue  # kaputte Zeile überspringen
+                continue  # skip a broken line
             if obj.get("type") != "assistant":
                 continue
             usage = (obj.get("message") or {}).get("usage")
@@ -34,7 +34,7 @@ def claude_log_stats(path: Path, start_ms: int, end_ms: int) -> dict:
             if not (start_ms <= ms <= end_ms):
                 continue
             mid = (obj.get("message") or {}).get("id") or f"_{id(obj)}"
-            best[mid] = usage  # letzte Zeile gewinnt
+            best[mid] = usage  # the last line wins
     return {"calls": len(best),
             "new": sum(u.get("input_tokens", 0) + u.get("cache_creation_input_tokens", 0)
                        for u in best.values()),
